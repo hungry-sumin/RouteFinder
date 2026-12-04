@@ -1,0 +1,30 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.local
+
+# Environment variables (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Disallowed package manager lockfiles (npm only)
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+bun.lock
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
