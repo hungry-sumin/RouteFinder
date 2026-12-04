@@ -5,16 +5,25 @@ npm-debug.log*
 
 # Dependencies
 node_modules/
+client/node_modules/
+server/node_modules/
 
 # Build output
 dist/
-dist-ssr/
+client/dist/
+server/dist/
 *.local
 
 # Environment variables (never commit secrets)
 .env
 .env.*
 !.env.example
+client/.env
+client/.env.*
+!client/.env.example
+server/.env
+server/.env.*
+!server/.env.example
 
 # Disallowed package manager lockfiles (npm only)
 pnpm-lock.yaml
