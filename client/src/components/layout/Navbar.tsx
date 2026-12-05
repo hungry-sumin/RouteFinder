@@ -1,98 +1,85 @@
-import {
-  Compass,
-  List,
-  LogIn,
-  LogOut,
-  MapPin,
-  MessageSquare,
-  Mountain,
-  PlusCircle,
-  ShieldCheck,
-  User,
-} from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { LogIn, LogOut, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
-export function Navbar({ onOpenAuthModal }: { onOpenAuthModal: () => void }) {
+export function Navbar() {
   const { user, signOut } = useAuth();
+  const navigate = useNavigate();
 
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
       isActive
-        ? 'bg-teal-700 text-white'
-        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        ? 'bg-[var(--rf-accent)] text-[#1d201d] font-semibold'
+        : 'text-[var(--rf-text-on-dark)]/85 hover:bg-white/10 hover:text-[var(--rf-text-on-dark)]'
     }`;
 
-  return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
-        <NavLink to="/" className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
-            <Mountain className="h-5 w-5" />
-          </div>
-          <span className="text-lg font-bold tracking-tight text-slate-900">
-            Routefinder
-          </span>
-        </NavLink>
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/');
+  };
 
-        <nav className="flex flex-wrap items-center gap-1">
-          <NavLink to="/" end className={navClass}>
-            <MapPin className="h-4 w-4" />
-            <span>지도</span>
+  return (
+    <header
+      className="sticky top-0 z-30 border-b-[1.5px] border-[var(--rf-border)]"
+      style={{ backgroundColor: 'var(--rf-header-bg)' }}
+    >
+      <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <Link
+          to="/"
+          className="rf-brand-font text-xl font-bold tracking-tight transition-opacity hover:opacity-90 sm:text-2xl"
+          style={{ color: 'var(--rf-accent)' }}
+        >
+          Routefinder
+        </Link>
+
+        <nav className="flex flex-wrap items-center gap-1 sm:gap-2">
+          <NavLink to="/spots" className={navLinkClass}>
+            암장 목록
           </NavLink>
-          <NavLink to="/spots" className={navClass}>
-            <List className="h-4 w-4" />
-            <span>목록</span>
+          <NavLink to="/community" className={navLinkClass}>
+            커뮤니티
           </NavLink>
-          {user && (
-            <>
-              <NavLink to="/submit" className={navClass}>
-                <PlusCircle className="h-4 w-4" />
-                <span>제보</span>
-              </NavLink>
-              <NavLink to="/groups" className={navClass}>
-                <MessageSquare className="h-4 w-4" />
-                <span>그룹채팅</span>
-              </NavLink>
-              <NavLink to="/dashboard" className={navClass}>
-                <Compass className="h-4 w-4" />
-                <span>마이/기록</span>
-              </NavLink>
-            </>
-          )}
+          <NavLink to="/dashboard" className={navLinkClass}>
+            내 등반
+          </NavLink>
           {user?.userType === 'admin' && (
-            <NavLink to="/admin" className={navClass}>
-              <ShieldCheck className="h-4 w-4" />
-              <span>관리자</span>
+            <NavLink to="/admin" className={navLinkClass}>
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>관리자</span>
+              </span>
             </NavLink>
           )}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {user ? (
             <>
-              <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 md:inline-flex">
-                <User className="h-3.5 w-3.5 text-teal-700" />
-                {user.name}
-              </span>
+              <div
+                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-[#1d201d]"
+                style={{ backgroundColor: 'var(--rf-accent)' }}
+                title={`${user.name} (${user.email})`}
+              >
+                {user.name.slice(0, 1).toUpperCase()}
+              </div>
               <button
                 type="button"
-                onClick={() => void signOut()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                onClick={() => void handleLogout()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-[var(--rf-text-on-dark)] transition-colors hover:bg-white/10"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>로그아웃</span>
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenAuthModal}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-[#1d201d] transition-colors"
+              style={{ backgroundColor: 'var(--rf-accent)' }}
             >
               <LogIn className="h-3.5 w-3.5" />
-              <span>이메일 로그인</span>
-            </button>
+              <span>로그인</span>
+            </Link>
           )}
         </div>
       </div>

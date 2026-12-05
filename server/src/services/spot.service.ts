@@ -1,4 +1,4 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { toSpotResponse, type SpotResponse } from '../models/spot.model.js';
 import type { ClimbingSpotDbRow, TerrainType } from '../types/database.types.js';
@@ -239,6 +239,9 @@ export function createSpotService(
       .maybeSingle();
 
     if (error) {
+      if (error.code === '23505') {
+        throw new HttpError(409, '이미 동일한 이름의 등반지가 등록되어 있습니다.');
+      }
       throw new HttpError(500, '등반지 수정에 실패했습니다.');
     }
     if (!data) {

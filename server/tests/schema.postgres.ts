@@ -84,17 +84,17 @@ describe('Supabase Schema, Triggers, Privileges, and Transactional RPCs (PGlite)
   it('blocks anon and authenticated direct access to profiles, climbing_spots, and spot_submissions (42501)', async () => {
     await expect(
       db.exec('SET LOCAL ROLE anon; SELECT * FROM public.climbing_spots;'),
-    ).rejects.toThrow(/permission denied/i);
+    ).rejects.toMatchObject({ code: '42501' });
 
     await expect(
       db.exec('SET LOCAL ROLE authenticated; SELECT * FROM public.profiles;'),
-    ).rejects.toThrow(/permission denied/i);
+    ).rejects.toMatchObject({ code: '42501' });
 
     await expect(
       db.exec(
         'SET LOCAL ROLE authenticated; SELECT * FROM public.spot_submissions;',
       ),
-    ).rejects.toThrow(/permission denied/i);
+    ).rejects.toMatchObject({ code: '42501' });
   });
 
   it('approves spot submission atomically and stays idempotent on repeat calls', async () => {
@@ -124,7 +124,6 @@ describe('Supabase Schema, Triggers, Privileges, and Transactional RPCs (PGlite)
     );
     expect(firstApprove.rows[0].name).toBe('신규제보암장');
 
-    // Second call must return existing spot without duplicating
     const secondApprove = await db.query<{ id: string; name: string }>(
       'SELECT id, name FROM public.approve_climbing_spot($1, $2)',
       [subId, adminId],
@@ -136,6 +135,52 @@ describe('Supabase Schema, Triggers, Privileges, and Transactional RPCs (PGlite)
       [subId],
     );
     expect(subStatus.rows[0].status).toBe('approved');
+  });
+
+  it('rolls back approve_climbing_spot transaction completely on constraint failure', async () => {
+    const submitterId = '11111111-1111-4111-8111-111111111111';
+    const adminId = '22222222-2222-4222-8222-222222222222';
+    const subId = '55555555-5555-4555-8555-555555555555';
+
+    await db.query(
+      `INSERT INTO auth.users (id, email) VALUES ($1, 'u@test.kr'), ($2, 'a@test.kr')`,
+      [submitterId, adminId],
+    );
+
+    await db.query(
+      `INSERT INTO public.climbing_spots (
+        name, region, address, latitude, longitude, terrain_type, grade_min, grade_max
+      ) VALUES (
+        '중복이름암장', '서울/경기', '서울시 어딘가', 37.5, 127.0, 'natural', '5.8', '5.11a'
+      )`,
+    );
+
+    await db.query(
+      `INSERT INTO public.spot_submissions (
+        id, name, region, address, latitude, longitude,
+        terrain_type, grade_min, grade_max, submitted_by, submitter_name, submitter_email
+      ) VALUES (
+        $1, '중복이름암장', '서울/경기', '서울시 다른곳', 37.6, 127.1,
+        'natural', '5.9', '5.12a', $2, '제보자', 'u@test.kr'
+      )`,
+      [subId, submitterId],
+    );
+
+    await expect(
+      db.query('SELECT * FROM public.approve_climbing_spot($1, $2)', [
+        subId,
+        adminId,
+      ]),
+    ).rejects.toMatchObject({ code: '23505' });
+
+    const subRes = await db.query<{
+      status: string;
+      reviewed_by: string | null;
+    }>(
+      'SELECT status, reviewed_by FROM public.spot_submissions WHERE id = $1',
+      [subId],
+    );
+    expect(subRes.rows[0]).toEqual({ status: 'pending', reviewed_by: null });
   });
 
   it('protects last active admin from demotion or deactivation (LAST_ADMIN)', async () => {
@@ -176,7 +221,6 @@ describe('Supabase Schema, Triggers, Privileges, and Transactional RPCs (PGlite)
       [groupId, memberId],
     );
 
-    // Outsider reads 0 rows under authenticated RLS
     await db.exec('BEGIN');
     await db.exec(`SET LOCAL ROLE authenticated`);
     await db.exec(`SELECT set_config('request.jwt.claim.sub', '${outsiderId}', true)`);
@@ -187,7 +231,6 @@ describe('Supabase Schema, Triggers, Privileges, and Transactional RPCs (PGlite)
     await db.exec('COMMIT');
     expect(outsiderRead.rows).toHaveLength(0);
 
-    // Member reads 1 row
     await db.exec('BEGIN');
     await db.exec(`SET LOCAL ROLE authenticated`);
     await db.exec(`SELECT set_config('request.jwt.claim.sub', '${memberId}', true)`);

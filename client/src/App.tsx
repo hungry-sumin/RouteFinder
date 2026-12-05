@@ -1,17 +1,22 @@
-import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { AuthModal } from './components/auth/AuthModal';
-import { Navbar } from './components/layout/Navbar';
+import { AppLayout } from './components/layout/AppLayout';
 import { AuthProvider } from './contexts/AuthContext';
+import { MessengerProvider } from './contexts/MessengerContext';
 import { AdminPage } from './pages/AdminPage';
+import { CommunityDetailPage } from './pages/CommunityDetailPage';
+import { CommunityNewPage } from './pages/CommunityNewPage';
+import { CommunityPage } from './pages/CommunityPage';
+import { DashboardLogNewPage } from './pages/DashboardLogNewPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { GroupChatPage } from './pages/GroupChatPage';
-import { HomeMapPage } from './pages/HomeMapPage';
+import { DashboardSettingsPage } from './pages/DashboardSettingsPage';
+import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
+import { SignupPage } from './pages/SignupPage';
+import { SpotsPage } from './pages/SpotsPage';
 import { SpotDetailPage } from './pages/SpotDetailPage';
-import { SpotListPage } from './pages/SpotListPage';
 import { SubmitSpotPage } from './pages/SubmitSpotPage';
 import { AdminRoute } from './routes/AdminRoute';
 import { ProtectedRoute } from './routes/ProtectedRoute';
@@ -26,41 +31,63 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <div className="min-h-screen bg-slate-50 text-slate-900">
-            <Navbar onOpenAuthModal={() => setAuthModalOpen(true)} />
-
-            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-              <Routes>
-                <Route path="/" element={<HomeMapPage />} />
-                <Route path="/spots" element={<SpotListPage />} />
-                <Route path="/spots/:id" element={<SpotDetailPage />} />
+        <MessengerProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/spots" element={<SpotsPage />} />
                 <Route
-                  path="/submit"
+                  path="/spots/new"
                   element={
                     <ProtectedRoute>
                       <SubmitSpotPage />
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/spots/:id" element={<SpotDetailPage />} />
+                <Route path="/community" element={<CommunityPage />} />
                 <Route
-                  path="/groups"
+                  path="/community/new"
                   element={
                     <ProtectedRoute>
-                      <GroupChatPage />
+                      <CommunityNewPage />
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/community/:id" element={<CommunityDetailPage />} />
                 <Route
                   path="/dashboard"
                   element={
                     <ProtectedRoute>
                       <DashboardPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dashboard/logs/new"
+                  element={
+                    <ProtectedRoute>
+                      <DashboardLogNewPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dashboard/settings"
+                  element={
+                    <ProtectedRoute>
+                      <DashboardSettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dashboard/submissions/new"
+                  element={
+                    <ProtectedRoute>
+                      <SubmitSpotPage />
                     </ProtectedRoute>
                   }
                 />
@@ -72,16 +99,14 @@ export default function App() {
                     </AdminRoute>
                   }
                 />
-              </Routes>
-            </main>
-
-            <AuthModal
-              open={authModalOpen}
-              onClose={() => setAuthModalOpen(false)}
-            />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignupPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
             <ToastContainer position="bottom-right" autoClose={3000} />
-          </div>
-        </BrowserRouter>
+          </BrowserRouter>
+        </MessengerProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

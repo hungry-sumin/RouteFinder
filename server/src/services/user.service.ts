@@ -1,4 +1,4 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { toUserResponse, type UserResponse } from '../models/profile.model.js';
 import type { ProfileDbRow, UserType } from '../types/database.types.js';
@@ -56,10 +56,13 @@ export function createUserService(
       .update(updatePayload)
       .eq('id', userId)
       .select('*')
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
       throw new HttpError(500, '프로필 수정에 실패했습니다.');
+    }
+    if (!data) {
+      throw new HttpError(404, '사용자를 찾을 수 없습니다.');
     }
     return toUserResponse(data as ProfileDbRow);
   };

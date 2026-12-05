@@ -1,4 +1,4 @@
-﻿import type { Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import { createGroupService } from '../services/group.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { readUuid } from '../utils/input.js';
@@ -9,6 +9,18 @@ export function createGroupController(
   const list = asyncHandler(async (_req: Request, res: Response) => {
     const groups = await groupService.listGroups();
     res.json({ success: true, data: groups });
+  });
+
+  const detail = asyncHandler(async (req: Request, res: Response) => {
+    const groupId = readUuid(req.params.id, 'id');
+    const group = await groupService.getGroupById(groupId);
+    res.json({ success: true, data: group });
+  });
+
+  const remove = asyncHandler(async (req: Request, res: Response) => {
+    const groupId = readUuid(req.params.id, 'id');
+    await groupService.deleteGroup(groupId, req.auth!.id);
+    res.status(204).send();
   });
 
   const create = asyncHandler(async (req: Request, res: Response) => {
@@ -46,9 +58,11 @@ export function createGroupController(
 
   return {
     list,
+    detail,
     create,
     join,
     leave,
+    remove,
     listMessages,
     sendMessage,
   };

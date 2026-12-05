@@ -1,4 +1,4 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import {
   toGroupResponse,
@@ -31,6 +31,23 @@ export function createGroupService(
       throw new HttpError(500, '그룹 목록 조회에 실패했습니다.');
     }
     return ((data as GroupDbRow[]) ?? []).map(toGroupResponse);
+  };
+
+  const getGroupById = async (groupId: string): Promise<GroupResponse> => {
+    const supabase = getClient();
+    const { data, error } = await supabase
+      .from('groups')
+      .select('*')
+      .eq('id', groupId)
+      .maybeSingle();
+
+    if (error) {
+      throw new HttpError(500, '그룹 상세 조회에 실패했습니다.');
+    }
+    if (!data) {
+      throw new HttpError(404, '존재하지 않는 그룹입니다.');
+    }
+    return toGroupResponse(data as GroupDbRow);
   };
 
   const createGroup = async (
@@ -74,24 +91,50 @@ export function createGroupService(
 
   const joinGroup = async (groupId: string, userId: string): Promise<void> => {
     const supabase = getClient();
-    const { data: group } = await supabase
+    const { data: group, error: groupError } = await supabase
       .from('groups')
-      .select('id')
+      .select('id, max_members')
       .eq('id', groupId)
       .maybeSingle();
 
+    if (groupError) {
+      throw new HttpError(500, '그룹 정보를 확인하지 못했습니다.');
+    }
     if (!group) {
       throw new HttpError(404, '존재하지 않는 그룹입니다.');
     }
 
-    const { error } = await supabase.from('group_members').upsert(
-      {
-        group_id: groupId,
-        user_id: userId,
-        role: 'member',
-      },
-      { onConflict: 'group_id,user_id' },
-    );
+    const { data: existingMember, error: memberCheckError } = await supabase
+      .from('group_members')
+      .select('id')
+      .eq('group_id', groupId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (memberCheckError) {
+      throw new HttpError(500, '그룹 멤버 확인에 실패했습니다.');
+    }
+    if (existingMember) {
+      return;
+    }
+
+    const { count, error: countError } = await supabase
+      .from('group_members')
+      .select('id', { count: 'exact', head: true })
+      .eq('group_id', groupId);
+
+    if (countError) {
+      throw new HttpError(500, '그룹 인원 확인에 실패했습니다.');
+    }
+    if ((count ?? 0) >= (group as { max_members: number }).max_members) {
+      throw new HttpError(409, '그룹 정원이 모두 찼습니다.');
+    }
+
+    const { error } = await supabase.from('group_members').insert({
+      group_id: groupId,
+      user_id: userId,
+      role: 'member',
+    });
 
     if (error) {
       throw new HttpError(500, '그룹 가입에 실패했습니다.');
@@ -100,14 +143,46 @@ export function createGroupService(
 
   const leaveGroup = async (groupId: string, userId: string): Promise<void> => {
     const supabase = getClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('group_members')
       .delete()
       .eq('group_id', groupId)
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .select('id')
+      .maybeSingle();
 
     if (error) {
       throw new HttpError(500, '그룹 탈퇴에 실패했습니다.');
+    }
+    if (!data) {
+      throw new HttpError(404, '가입된 그룹 멤버 내역을 찾을 수 없습니다.');
+    }
+  };
+
+  const deleteGroup = async (
+    groupId: string,
+    userId: string,
+  ): Promise<void> => {
+    const supabase = getClient();
+    const { data: group, error: findError } = await supabase
+      .from('groups')
+      .select('id, created_by')
+      .eq('id', groupId)
+      .maybeSingle();
+
+    if (findError) {
+      throw new HttpError(500, '그룹 확인에 실패했습니다.');
+    }
+    if (!group) {
+      throw new HttpError(404, '존재하지 않는 그룹입니다.');
+    }
+    if ((group as { created_by: string }).created_by !== userId) {
+      throw new HttpError(403, '그룹 생성자만 그룹을 삭제할 수 있습니다.');
+    }
+
+    const { error } = await supabase.from('groups').delete().eq('id', groupId);
+    if (error) {
+      throw new HttpError(500, '그룹 삭제에 실패했습니다.');
     }
   };
 
@@ -155,9 +230,21 @@ export function createGroupService(
   ): Promise<MessageResponse> => {
     const body = requireObject(rawBody);
     const content = readRequiredString(body.content, '메시지', 1, 2000);
-    const taggedSpotIds = Array.isArray(body.taggedSpotIds)
-      ? body.taggedSpotIds.map((id) => readUuid(id, 'taggedSpotId'))
-      : [];
+    const taggedSpotIds =
+      body.taggedSpotIds !== undefined
+        ? (() => {
+            if (!Array.isArray(body.taggedSpotIds)) {
+              throw new HttpError(400, 'taggedSpotIds는 배열이어야 합니다.');
+            }
+            if (body.taggedSpotIds.length > 20) {
+              throw new HttpError(
+                400,
+                'taggedSpotIds는 최대 20개까지 허용됩니다.',
+              );
+            }
+            return body.taggedSpotIds.map((id) => readUuid(id, 'taggedSpotId'));
+          })()
+        : [];
 
     const supabase = getClient();
     await ensureGroupMember(supabase, groupId, auth.id);
@@ -182,9 +269,11 @@ export function createGroupService(
 
   return {
     listGroups,
+    getGroupById,
     createGroup,
     joinGroup,
     leaveGroup,
+    deleteGroup,
     listMessages,
     sendMessage,
   };

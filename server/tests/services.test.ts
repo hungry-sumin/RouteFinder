@@ -1,4 +1,6 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createGroupService } from '../src/services/group.service.js';
+import { createLogService } from '../src/services/log.service.js';
 import { createSpotService } from '../src/services/spot.service.js';
 import { createSubmissionService } from '../src/services/submission.service.js';
 import { createUserService } from '../src/services/user.service.js';
@@ -14,14 +16,70 @@ const VERIFIED_USER: AuthUser = {
   isActive: true,
 };
 
-describe('Server Services Input Whitelist & Partial Update Validation', () => {
-  it('blocks javascript: protocol in avatar URL update', async () => {
+describe('Server Services Input Whitelist, Partial Update & Spoofing Defense', () => {
+  it('blocks javascript: and internal SSRF URLs in avatar update', async () => {
     const userService = createUserService(() => ({}) as SupabaseClient);
     await expect(
       userService.updateOwnProfile(VERIFIED_USER.id, {
         avatar: 'javascript:alert(1)',
       }),
     ).rejects.toBeInstanceOf(HttpError);
+
+    await expect(
+      userService.updateOwnProfile(VERIFIED_USER.id, {
+        avatar: 'https://127.0.0.1/internal.png',
+      }),
+    ).rejects.toBeInstanceOf(HttpError);
+
+    await expect(
+      userService.updateOwnProfile(VERIFIED_USER.id, {
+        avatar: 'https://169.254.169.254/latest/meta-data',
+      }),
+    ).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it('whitelists only name/avatar on updateOwnProfile and preserves omitted fields', async () => {
+    let capturedUpdate: Record<string, unknown> | null = null;
+    const mockClient = {
+      from: () => ({
+        update: (payload: Record<string, unknown>) => {
+          capturedUpdate = payload;
+          return {
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: VERIFIED_USER.id,
+                    email: VERIFIED_USER.email,
+                    name: '변경된이름',
+                    avatar: null,
+                    user_type: 'user',
+                    is_active: true,
+                    created_at: '2026-12-01T00:00:00Z',
+                    updated_at: '2026-12-01T00:00:00Z',
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        },
+      }),
+    } as unknown as SupabaseClient;
+
+    const userService = createUserService(() => mockClient);
+    const updated = await userService.updateOwnProfile(VERIFIED_USER.id, {
+      name: '변경된이름',
+      userType: 'admin',
+      user_type: 'admin',
+      isActive: false,
+      id: '99999999-9999-4999-8999-999999999999',
+    });
+
+    expect(capturedUpdate).toEqual({ name: '변경된이름' });
+    expect('avatar' in capturedUpdate!).toBe(false);
+    expect('user_type' in capturedUpdate!).toBe(false);
+    expect(updated.userType).toBe('user');
   });
 
   it('ignores spoofed submitter fields and status on createSubmission', async () => {
@@ -123,5 +181,87 @@ describe('Server Services Input Whitelist & Partial Update Validation', () => {
     expect(capturedUpdate).toEqual({ description: '수정된 설명' });
     expect('name' in capturedUpdate!).toBe(false);
     expect('parking_info' in capturedUpdate!).toBe(false);
+  });
+
+  it('validates date format and preserves omitted fields in updateLog', async () => {
+    let capturedUpdate: Record<string, unknown> | null = null;
+    const mockClient = {
+      from: () => ({
+        update: (payload: Record<string, unknown>) => {
+          capturedUpdate = payload;
+          return {
+            eq: () => ({
+              eq: () => ({
+                select: () => ({
+                  maybeSingle: async () => ({
+                    data: {
+                      id: '77777777-7777-4777-8777-777777777777',
+                      user_id: VERIFIED_USER.id,
+                      spot_id: null,
+                      spot_name: '인수봉',
+                      route_name: '취나드B',
+                      grade: '5.10b',
+                      climbed_at: '2026-12-01',
+                      memo: '완등 메모 수정',
+                      photo_url: null,
+                      is_completed: true,
+                      created_at: '2026-12-01T00:00:00Z',
+                      updated_at: '2026-12-01T00:00:00Z',
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        },
+      }),
+    } as unknown as SupabaseClient;
+
+    const logService = createLogService(() => mockClient);
+
+    await expect(
+      logService.updateLog(
+        '77777777-7777-4777-8777-777777777777',
+        { climbedAt: '2026/12/01' },
+        VERIFIED_USER.id,
+      ),
+    ).rejects.toBeInstanceOf(HttpError);
+
+    await logService.updateLog(
+      '77777777-7777-4777-8777-777777777777',
+      { memo: '완등 메모 수정' },
+      VERIFIED_USER.id,
+    );
+
+    expect(capturedUpdate).toEqual({ memo: '완등 메모 수정' });
+    expect('route_name' in capturedUpdate!).toBe(false);
+  });
+
+  it('rejects non-member access to group messages with 403', async () => {
+    const mockClient = {
+      from: (table: string) => {
+        if (table === 'group_members') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        return {};
+      },
+    } as unknown as SupabaseClient;
+
+    const groupService = createGroupService(() => mockClient);
+    await expect(
+      groupService.listMessages(
+        '66666666-6666-4666-8666-666666666666',
+        VERIFIED_USER.id,
+      ),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });

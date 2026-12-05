@@ -1,4 +1,4 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import { toSpotResponse, type SpotResponse } from '../models/spot.model.js';
 import {
@@ -88,7 +88,7 @@ export function createSubmissionService(
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (statusFilter) {
+    if (statusFilter && statusFilter !== 'all') {
       const validStatus = readEnumValue(
         statusFilter,
         SUBMISSION_STATUSES,

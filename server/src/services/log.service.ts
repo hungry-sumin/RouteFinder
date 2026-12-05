@@ -1,4 +1,4 @@
-﻿import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../config/supabase.js';
 import {
   toClimbingLogResponse,
@@ -13,6 +13,16 @@ import {
   readUuid,
   requireObject,
 } from '../utils/input.js';
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function readValidDateString(value: unknown): string {
+  const str = readRequiredString(value, '등반 일자', 10, 10);
+  if (!ISO_DATE_REGEX.test(str) || Number.isNaN(Date.parse(str))) {
+    throw new HttpError(400, '등반 일자는 YYYY-MM-DD 형식이어야 합니다.');
+  }
+  return str;
+}
 
 export function createLogService(
   getClient: () => SupabaseClient = getSupabaseAdmin,
@@ -31,6 +41,27 @@ export function createLogService(
     return ((data as ClimbingLogDbRow[]) ?? []).map(toClimbingLogResponse);
   };
 
+  const getLogById = async (
+    logId: string,
+    userId: string,
+  ): Promise<ClimbingLogResponse> => {
+    const supabase = getClient();
+    const { data, error } = await supabase
+      .from('climbing_logs')
+      .select('*')
+      .eq('id', logId)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) {
+      throw new HttpError(500, '등반 기록 상세 조회에 실패했습니다.');
+    }
+    if (!data) {
+      throw new HttpError(404, '등반 기록을 찾을 수 없습니다.');
+    }
+    return toClimbingLogResponse(data as ClimbingLogDbRow);
+  };
+
   const createLog = async (
     rawBody: unknown,
     userId: string,
@@ -44,8 +75,9 @@ export function createLogService(
     const routeName = readRequiredString(body.routeName, '루트명', 1, 80);
     const grade = readRequiredString(body.grade, '난이도', 1, 30);
     const climbedAt =
-      readOptionalString(body.climbedAt, '등반 일자', 20) ??
-      new Date().toISOString().slice(0, 10);
+      body.climbedAt !== undefined
+        ? readValidDateString(body.climbedAt)
+        : new Date().toISOString().slice(0, 10);
     const memo = readOptionalString(body.memo, '메모', 1000) ?? '';
     const photoUrl =
       readOptionalNullableHttpsUrl(body.photoUrl, '인증 이미지 URL') ?? null;
@@ -103,12 +135,7 @@ export function createLogService(
       updatePayload.grade = readRequiredString(body.grade, '난이도', 1, 30);
     }
     if (body.climbedAt !== undefined) {
-      updatePayload.climbed_at = readRequiredString(
-        body.climbedAt,
-        '등반 일자',
-        8,
-        20,
-      );
+      updatePayload.climbed_at = readValidDateString(body.climbedAt);
     }
     if (body.memo !== undefined) {
       updatePayload.memo = readOptionalString(body.memo, '메모', 1000);
@@ -168,6 +195,7 @@ export function createLogService(
 
   return {
     listMyLogs,
+    getLogById,
     createLog,
     updateLog,
     deleteLog,

@@ -1,4 +1,4 @@
-﻿import { HttpError } from './httpError.js';
+import { HttpError } from './httpError.js';
 
 export function isPlainObject(
   value: unknown,
@@ -78,6 +78,19 @@ export function readOptionalNullableHttpsUrl(
       400,
       `${field} URL은 https:// 프로토콜만 허용됩니다.`,
     );
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '0.0.0.0' ||
+    hostname === '[::1]' ||
+    hostname.startsWith('127.') ||
+    hostname.startsWith('10.') ||
+    hostname.startsWith('192.168.') ||
+    hostname.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
+  ) {
+    throw new HttpError(400, `${field} URL에 내부망 주소는 사용할 수 없습니다.`);
   }
   return parsed.toString();
 }

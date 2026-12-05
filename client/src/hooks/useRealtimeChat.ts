@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../config/supabase';
 import { fetchGroupMessages, sendGroupMessage } from '../services/communityApi';
 import type { ChatMessage } from '../types';
@@ -18,21 +18,32 @@ export function useRealtimeChat(groupId: string | null) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const activeRoomRef = useRef<string | null>(groupId);
+  activeRoomRef.current = groupId;
 
   const loadMessages = useCallback(async () => {
     if (!groupId) {
       setMessages([]);
+      setError(null);
       return;
     }
+
+    const targetRoom = groupId;
+    setMessages([]);
     setLoading(true);
     setError(null);
+
     try {
-      const data = await fetchGroupMessages(groupId);
+      const data = await fetchGroupMessages(targetRoom);
+      if (activeRoomRef.current !== targetRoom) return;
       setMessages(data);
     } catch (err) {
+      if (activeRoomRef.current !== targetRoom) return;
       setError(extractErrorMessage(err, '메시지를 불러오지 못했습니다.'));
     } finally {
-      setLoading(false);
+      if (activeRoomRef.current === targetRoom) {
+        setLoading(false);
+      }
     }
   }, [groupId]);
 
@@ -40,19 +51,23 @@ export function useRealtimeChat(groupId: string | null) {
     void loadMessages();
     if (!supabase || !groupId) return;
 
+    const targetRoom = groupId;
     const client = supabase;
     const channel = client
-      .channel(`group-chat-${groupId}`)
+      .channel(`group-chat-${targetRoom}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `group_id=eq.${groupId}`,
+          filter: `group_id=eq.${targetRoom}`,
         },
         (payload) => {
+          if (activeRoomRef.current !== targetRoom) return;
           const row = payload.new as RealtimeMessageRow;
+          if (row.group_id !== targetRoom) return;
+
           const nextMsg: ChatMessage = {
             id: row.id,
             groupId: row.group_id,

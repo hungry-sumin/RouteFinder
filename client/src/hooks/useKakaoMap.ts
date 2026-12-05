@@ -5,12 +5,20 @@ interface KakaoLatLng {
   getLat(): number;
   getLng(): number;
 }
+interface KakaoMouseEvent {
+  latLng: KakaoLatLng;
+}
 interface KakaoMapInstance {
   setCenter(latlng: KakaoLatLng): void;
   setLevel(level: number): void;
   panTo(latlng: KakaoLatLng): void;
+  relayout(): void;
 }
 interface KakaoMarkerInstance {
+  setMap(map: KakaoMapInstance | null): void;
+  setPosition(latlng: KakaoLatLng): void;
+}
+interface KakaoCustomOverlayInstance {
   setMap(map: KakaoMapInstance | null): void;
 }
 interface KakaoMapsNamespace {
@@ -25,6 +33,12 @@ interface KakaoMapsNamespace {
     title?: string;
     map?: KakaoMapInstance;
   }) => KakaoMarkerInstance;
+  CustomOverlay?: new (options: {
+    position: KakaoLatLng;
+    content: HTMLElement | string;
+    yAnchor?: number;
+    map?: KakaoMapInstance;
+  }) => KakaoCustomOverlayInstance;
   MarkerClusterer?: new (options: {
     map: KakaoMapInstance;
     averageCenter?: boolean;
@@ -34,7 +48,11 @@ interface KakaoMapsNamespace {
     clear(): void;
   };
   event: {
-    addListener(target: unknown, type: string, handler: () => void): void;
+    addListener(
+      target: unknown,
+      type: string,
+      handler: (event?: KakaoMouseEvent) => void,
+    ): void;
   };
 }
 
@@ -110,17 +128,32 @@ export function useKakaoMap({
   spots,
   selectedSpot,
   onSelectSpot,
+  onMapClick,
+  initialCenter,
+  initialLevel = 12,
+  pickedLocation,
+  visible = true,
 }: {
   spots: ClimbingSpot[];
   selectedSpot: ClimbingSpot | null;
-  onSelectSpot: (spot: ClimbingSpot) => void;
+  onSelectSpot?: (spot: ClimbingSpot) => void;
+  onMapClick?: (coords: { latitude: number; longitude: number }) => void;
+  initialCenter?: { latitude: number; longitude: number };
+  initialLevel?: number;
+  pickedLocation?: { latitude: number; longitude: number } | null;
+  visible?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<KakaoMapInstance | null>(null);
   const kakaoNsRef = useRef<KakaoMapsNamespace | null>(null);
   const markersRef = useRef<KakaoMarkerInstance[]>([]);
+  const overlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
+  const pickedMarkerRef = useRef<KakaoMarkerInstance | null>(null);
+
   const onSelectRef = useRef(onSelectSpot);
   onSelectRef.current = onSelectSpot;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     getKakaoMapAppKey() ? 'loading' : 'error',
@@ -144,9 +177,19 @@ export function useKakaoMap({
         if (cancelled || !containerRef.current) return;
         kakaoNsRef.current = maps;
         if (!mapRef.current) {
+          const lat = initialCenter?.latitude ?? 36.5;
+          const lng = initialCenter?.longitude ?? 127.8;
           mapRef.current = new maps.Map(containerRef.current, {
-            center: new maps.LatLng(36.5, 127.8),
-            level: 12,
+            center: new maps.LatLng(lat, lng),
+            level: initialLevel,
+          });
+
+          maps.event.addListener(mapRef.current, 'click', (mouseEvent) => {
+            if (!mouseEvent?.latLng || !onMapClickRef.current) return;
+            onMapClickRef.current({
+              latitude: Number(mouseEvent.latLng.getLat().toFixed(6)),
+              longitude: Number(mouseEvent.latLng.getLng().toFixed(6)),
+            });
           });
         }
         setStatus('ready');
@@ -165,7 +208,7 @@ export function useKakaoMap({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialCenter?.latitude, initialCenter?.longitude, initialLevel]);
 
   useEffect(() => {
     const maps = kakaoNsRef.current;
@@ -181,7 +224,9 @@ export function useKakaoMap({
         title: spot.name,
         map,
       });
-      maps.event.addListener(marker, 'click', () => onSelectRef.current(spot));
+      maps.event.addListener(marker, 'click', () => {
+        onSelectRef.current?.(spot);
+      });
       return marker;
     });
 
@@ -208,10 +253,70 @@ export function useKakaoMap({
   useEffect(() => {
     const maps = kakaoNsRef.current;
     const map = mapRef.current;
+
+    if (overlayRef.current) {
+      overlayRef.current.setMap(null);
+      overlayRef.current = null;
+    }
+
     if (status !== 'ready' || !maps || !map || !selectedSpot) return;
-    map.setLevel(6);
-    map.panTo(new maps.LatLng(selectedSpot.latitude, selectedSpot.longitude));
-  }, [selectedSpot, status]);
+
+    const position = new maps.LatLng(
+      selectedSpot.latitude,
+      selectedSpot.longitude,
+    );
+    map.setLevel(Math.min(initialLevel, 6));
+    map.panTo(position);
+
+    if (maps.CustomOverlay) {
+      const badge = document.createElement('div');
+      badge.textContent = `#${selectedSpot.name}`;
+      badge.style.cssText =
+        'background:#232629;color:#8a9a8a;border:1.5px solid #8a9a8a;border-radius:9999px;padding:4px 10px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,0.25);';
+      overlayRef.current = new maps.CustomOverlay({
+        position,
+        content: badge,
+        yAnchor: 2.35,
+        map,
+      });
+    }
+  }, [selectedSpot, status, initialLevel]);
+
+  useEffect(() => {
+    const maps = kakaoNsRef.current;
+    const map = mapRef.current;
+    if (status !== 'ready' || !maps || !map || !pickedLocation) return;
+
+    const pos = new maps.LatLng(
+      pickedLocation.latitude,
+      pickedLocation.longitude,
+    );
+    if (!pickedMarkerRef.current) {
+      pickedMarkerRef.current = new maps.Marker({
+        position: pos,
+        title: '선택한 위치',
+        map,
+      });
+    } else {
+      pickedMarkerRef.current.setPosition(pos);
+      pickedMarkerRef.current.setMap(map);
+    }
+  }, [pickedLocation, status]);
+
+  useEffect(() => {
+    const maps = kakaoNsRef.current;
+    const map = mapRef.current;
+    if (status !== 'ready' || !maps || !map || visible === false) return;
+
+    const timer = window.setTimeout(() => {
+      map.relayout();
+      if (selectedSpot) {
+        map.panTo(new maps.LatLng(selectedSpot.latitude, selectedSpot.longitude));
+      }
+    }, 60);
+
+    return () => window.clearTimeout(timer);
+  }, [visible, status, selectedSpot]);
 
   return { containerRef, status, errorMessage };
 }

@@ -17,13 +17,11 @@ server/dist/
 # Environment variables (never commit secrets)
 .env
 .env.*
-!.env.example
 client/.env
 client/.env.*
-!client/.env.example
 server/.env
 server/.env.*
-!server/.env.example
+**/.env.example
 
 # Disallowed package manager lockfiles (npm only)
 pnpm-lock.yaml

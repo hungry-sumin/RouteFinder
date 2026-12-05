@@ -1,4 +1,4 @@
-﻿import type { Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import { createLogService } from '../services/log.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { readUuid } from '../utils/input.js';
@@ -9,6 +9,12 @@ export function createLogController(
   const list = asyncHandler(async (req: Request, res: Response) => {
     const logs = await logService.listMyLogs(req.auth!.id);
     res.json({ success: true, data: logs });
+  });
+
+  const detail = asyncHandler(async (req: Request, res: Response) => {
+    const logId = readUuid(req.params.id, 'id');
+    const log = await logService.getLogById(logId, req.auth!.id);
+    res.json({ success: true, data: log });
   });
 
   const create = asyncHandler(async (req: Request, res: Response) => {
@@ -30,6 +36,7 @@ export function createLogController(
 
   return {
     list,
+    detail,
     create,
     update,
     remove,

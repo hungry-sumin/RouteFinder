@@ -1,1 +1,64 @@
 @import "tailwindcss";
+
+:root {
+  /* Core Palette (Warm Stone / Sage Olive / Deep Charcoal) */
+  --rf-bg: #d8d8d3;
+  --rf-surface: #e4e4df;
+  --rf-surface-elevated: #f1f1ed;
+  --rf-header-bg: #232629;
+
+  --rf-accent: #8a9a8a;
+  --rf-accent-hover: #748574;
+  --rf-accent-soft: rgba(138, 154, 138, 0.22);
+
+  --rf-secondary: #3d4348;
+  --rf-secondary-hover: #2d3236;
+
+  --rf-text: #232629;
+  --rf-text-muted: #565d63;
+  --rf-text-on-dark: #ecece8;
+
+  --rf-border: #232629;
+  --rf-border-subtle: #b6b9b2;
+
+  /* Geometry & Elevation */
+  --rf-radius-panel: 16px;
+  --rf-radius-card: 12px;
+  --rf-shadow-panel: 0 8px 24px rgba(35, 38, 41, 0.08);
+  --rf-shadow-card: 0 2px 8px rgba(35, 38, 41, 0.05);
+
+  /* Typography */
+  --rf-font-sans: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --rf-font-brand: 'Silkscreen', ui-monospace, 'Cascadia Mono', monospace;
+}
+
+body {
+  background-color: var(--rf-bg);
+  color: var(--rf-text);
+  font-family: var(--rf-font-sans);
+}
+
+.rf-brand-font {
+  font-family: var(--rf-font-brand);
+}
+
+.rf-panel {
+  background-color: var(--rf-bg);
+  border: 1.5px solid var(--rf-border);
+  border-radius: var(--rf-radius-panel);
+  box-shadow: var(--rf-shadow-panel);
+  overflow: hidden;
+}
+
+.rf-panel-header {
+  background-color: var(--rf-header-bg);
+  color: var(--rf-text-on-dark);
+  border-bottom: 1.5px solid var(--rf-border);
+}
+
+.rf-card {
+  background-color: var(--rf-surface);
+  border: 1px solid var(--rf-border-subtle);
+  border-radius: var(--rf-radius-card);
+  box-shadow: var(--rf-shadow-card);
+}

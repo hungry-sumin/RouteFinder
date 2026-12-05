@@ -1,4 +1,4 @@
-﻿import cors from 'cors';
+import cors from 'cors';
 import express, { type Express } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from './config/supabase.js';
@@ -11,7 +11,11 @@ import { createUserController } from './controllers/user.controller.js';
 import { createAuthMiddleware } from './middleware/auth.middleware.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/notFound.middleware.js';
-import { writeRateLimiter } from './middleware/rateLimit.middleware.js';
+import {
+  messageRateLimiter,
+  submissionRateLimiter,
+  writeRateLimiter,
+} from './middleware/rateLimit.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createGroupRouter } from './routes/group.routes.js';
 import { createLogRouter } from './routes/log.routes.js';
@@ -85,7 +89,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     createSubmissionRouter(
       isAuthenticated,
       requireAdmin,
-      writeRateLimiter,
+      submissionRateLimiter,
       createSubmissionController(submissionService),
     ),
   );
@@ -95,6 +99,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       isAuthenticated,
       writeRateLimiter,
       createGroupController(groupService),
+      messageRateLimiter,
     ),
   );
   app.use(

@@ -25,7 +25,7 @@ export function TagMessageText({
         );
         if (!matched) {
           return (
-            <span key={idx} className="font-medium text-teal-700">
+            <span key={idx} className="font-semibold underline decoration-dotted">
               {segment.value}
             </span>
           );
@@ -35,7 +35,7 @@ export function TagMessageText({
             key={idx}
             type="button"
             onClick={() => onSelectSpot(matched)}
-            className="mx-0.5 inline-flex items-center rounded-md bg-teal-100 px-1.5 py-0.5 text-xs font-semibold text-teal-800 hover:bg-teal-200"
+            className="mx-0.5 inline-flex items-center rounded-full border border-[var(--rf-border)] bg-[var(--rf-header-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--rf-accent)] hover:opacity-90"
           >
             {segment.value}
           </button>
