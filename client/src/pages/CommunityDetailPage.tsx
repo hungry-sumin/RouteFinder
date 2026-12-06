@@ -19,7 +19,15 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCrewMetaMap } from '../hooks/useCrewMetaMap';
 import { useSpots } from '../hooks/useSpots';
 import { fetchGroups, fetchMyJoinedGroupIds } from '../services/communityApi';
-import { isAffiliationOfficiallyVerified } from '../utils/crewMetaStorage';
+import {
+  getClimbingBadgeSummary,
+  getUserProfileExtras,
+} from '../services/userProfileService';
+import {
+  isAffiliationOfficiallyVerified,
+  isGroupOfficiallyVerified,
+  isOrganizationGroup,
+} from '../utils/crewMetaStorage';
 import {
   REPORT_REASONS,
   addCommunityComment,
@@ -101,6 +109,87 @@ export function CommunityDetailPage() {
     return set;
   }, [joinedIds, groups, user]);
 
+  const myOrganizations = useMemo(() => {
+    if (!user) return [];
+    return groups.filter(
+      (g) => joinedSet.has(g.id) && isOrganizationGroup(g, metaMap),
+    );
+  }, [groups, joinedSet, metaMap, user]);
+
+  const myOrgIdSet = useMemo(
+    () => new Set(myOrganizations.map((org) => org.id)),
+    [myOrganizations],
+  );
+
+  const resolveAuthorAffiliation = (
+    authorId: string,
+    storedAffiliation?: string,
+    targetGroupIds?: string[],
+  ): { label: string; isVerified: boolean } => {
+    if (user && authorId === user.id && myOrganizations.length > 0) {
+      const org = myOrganizations[0];
+      const orgName = metaMap[org.id]?.titleOverride ?? org.title;
+      return {
+        label: `<${orgName}>`,
+        isVerified: isGroupOfficiallyVerified(org.id, metaMap),
+      };
+    }
+
+    const storedProfile = getUserProfileExtras(authorId);
+    if (storedProfile?.organizations && storedProfile.organizations.length > 0) {
+      const firstOrg = storedProfile.organizations[0];
+      return {
+        label: `<${firstOrg.name}>`,
+        isVerified:
+          firstOrg.isVerified || isGroupOfficiallyVerified(firstOrg.id, metaMap),
+      };
+    }
+
+    if (storedProfile?.affiliationLabel) {
+      return {
+        label: storedProfile.affiliationLabel,
+        isVerified: isAffiliationOfficiallyVerified(
+          storedProfile.affiliationLabel,
+          groups,
+          metaMap,
+          targetGroupIds,
+        ),
+      };
+    }
+
+    const matchedGroupOrg = groups.find(
+      (g) =>
+        isOrganizationGroup(g, metaMap) &&
+        (g.createdBy === authorId ||
+          Boolean(metaMap[g.id]?.approvedUserIds?.includes(authorId))),
+    );
+    if (matchedGroupOrg) {
+      const orgName =
+        metaMap[matchedGroupOrg.id]?.titleOverride ?? matchedGroupOrg.title;
+      return {
+        label: `<${orgName}>`,
+        isVerified: isGroupOfficiallyVerified(matchedGroupOrg.id, metaMap),
+      };
+    }
+
+    if (storedAffiliation && storedAffiliation !== '<루트파인더>') {
+      return {
+        label: storedAffiliation,
+        isVerified: isAffiliationOfficiallyVerified(
+          storedAffiliation,
+          groups,
+          metaMap,
+          targetGroupIds,
+        ),
+      };
+    }
+
+    return {
+      label: storedAffiliation ?? '<루트파인더>',
+      isVerified: false,
+    };
+  };
+
   const refreshQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['community-post', id] }),
@@ -120,31 +209,16 @@ export function CommunityDetailPage() {
     }
   };
 
-  // Header shell reused for both blocked & allowed views
+  // Header shell reused for both blocked & allowed views (top title bar is rendered by AppLayout)
   const renderHeader = () => (
-    <div className="space-y-3">
-      <div
-        className="rounded-2xl border-[1.5px] px-5 py-3 text-center shadow-sm"
-        style={{
-          backgroundColor: 'var(--rf-header-bg)',
-          borderColor: 'var(--rf-border)',
-          color: 'var(--rf-text-on-dark)',
-        }}
+    <div className="flex items-center justify-between">
+      <Link
+        to="/community"
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface)] px-4 py-1.5 text-xs font-semibold text-[var(--rf-text)] hover:bg-[var(--rf-accent-soft)]"
       >
-        <h1 className="text-base font-bold tracking-wide sm:text-lg">
-          커뮤니티
-        </h1>
-      </div>
-
-      <div className="flex items-center justify-between">
-        <Link
-          to="/community"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rf-border)] bg-[var(--rf-surface)] px-4 py-1.5 text-xs font-semibold text-[var(--rf-text)] hover:bg-[var(--rf-accent-soft)]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>목록으로</span>
-        </Link>
-      </div>
+        <ArrowLeft className="h-3.5 w-3.5" />
+        <span>목록으로</span>
+      </Link>
     </div>
   );
 
@@ -164,7 +238,7 @@ export function CommunityDetailPage() {
     );
   }
 
-  if (!canViewPost(post, user?.id ?? null, joinedSet)) {
+  if (!canViewPost(post, user?.id ?? null, myOrgIdSet)) {
     return (
       <div className="space-y-4">
         {renderHeader()}
@@ -271,6 +345,7 @@ export function CommunityDetailPage() {
         reportTarget.id,
         user.id,
         selectedReason,
+        user.name,
       );
       toast.info(
         alreadyReported
@@ -283,6 +358,7 @@ export function CommunityDetailPage() {
         reportTarget.id,
         user.id,
         selectedReason,
+        user.name,
       );
       toast.info(
         alreadyReported
@@ -312,11 +388,16 @@ export function CommunityDetailPage() {
     }
     if (!commentText.trim()) return;
 
+    const primaryAffiliation = myOrganizations[0]
+      ? `<${metaMap[myOrganizations[0].id]?.titleOverride ?? myOrganizations[0].title}>`
+      : getUserProfileExtras(user.id)?.affiliationLabel;
+
     addCommunityComment(post.id, {
       parentId: replyTo?.id ?? null,
       authorId: user.id,
       authorName: user.name,
       authorAvatar: user.avatar,
+      authorAffiliation: primaryAffiliation,
       content: commentText,
     });
     setCommentText('');
@@ -390,38 +471,49 @@ export function CommunityDetailPage() {
 
         {/* Left Profile Info */}
         <div className="flex w-28 shrink-0 items-center gap-2 sm:w-36">
-          {cmt.authorAvatar ? (
-            <img
-              src={cmt.authorAvatar}
-              alt={cmt.authorName}
-              className="h-9 w-9 shrink-0 rounded-full border border-[var(--rf-border)] object-cover"
-            />
-          ) : (
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d]"
-              style={{ backgroundColor: 'var(--rf-accent)' }}
-            >
-              <UserIcon className="h-4 w-4" />
-            </div>
-          )}
+          <Link
+            to={`/users/${cmt.authorId}`}
+            title={`${cmt.authorName} 프로필 보기`}
+            className="shrink-0 rounded-full transition-transform hover:scale-105"
+          >
+            {cmt.authorAvatar ? (
+              <img
+                src={cmt.authorAvatar}
+                alt={cmt.authorName}
+                className="h-9 w-9 shrink-0 rounded-full border border-[var(--rf-border)] object-cover hover:ring-2 hover:ring-[var(--rf-accent)]"
+              />
+            ) : (
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d] hover:ring-2 hover:ring-[var(--rf-accent)]"
+                style={{ backgroundColor: 'var(--rf-accent)' }}
+              >
+                <UserIcon className="h-4 w-4" />
+              </div>
+            )}
+          </Link>
 
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-[var(--rf-text)]">
               {cmt.authorName}
             </p>
-            <p className="truncate text-[10px] text-[var(--rf-text-muted)]">
-              {cmt.authorTier ?? '[우수 빌레이어]'}
+            <p className="truncate text-[10px] font-semibold text-[var(--rf-text-muted)]">
+              {getClimbingBadgeSummary(
+                cmt.authorId,
+                cmt.authorTier ?? '빌레이 미설정',
+              )}
             </p>
-            <p className="inline-flex items-center gap-1 truncate text-[10px] text-[var(--rf-text-muted)]">
-              {isAffiliationOfficiallyVerified(
+            {(() => {
+              const aff = resolveAuthorAffiliation(
+                cmt.authorId,
                 cmt.authorAffiliation,
-                groups,
-                metaMap,
-              ) && <VerifiedOrgMark size="xs" />}
-              <span className="truncate">
-                {cmt.authorAffiliation ?? '<루트파인더>'}
-              </span>
-            </p>
+              );
+              return (
+                <p className="inline-flex items-center gap-1 truncate text-[10px] text-[var(--rf-text-muted)]">
+                  {aff.isVerified && <VerifiedOrgMark size="xs" />}
+                  <span className="truncate">{aff.label}</span>
+                </p>
+              );
+            })()}
           </div>
         </div>
 
@@ -553,36 +645,49 @@ export function CommunityDetailPage() {
         <div className="flex flex-col gap-3 border-b-[1.5px] border-[var(--rf-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2.5">
-              {post.authorAvatar ? (
-                <img
-                  src={post.authorAvatar}
-                  alt={post.authorName}
-                  className="h-10 w-10 rounded-full border border-[var(--rf-border)] object-cover"
-                />
-              ) : (
-                <div
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d]"
-                  style={{ backgroundColor: 'var(--rf-accent)' }}
-                >
-                  <UserIcon className="h-5 w-5" />
-                </div>
-              )}
+              <Link
+                to={`/users/${post.authorId}`}
+                title={`${post.authorName} 프로필 보기`}
+                className="shrink-0 rounded-full transition-transform hover:scale-105"
+              >
+                {post.authorAvatar ? (
+                  <img
+                    src={post.authorAvatar}
+                    alt={post.authorName}
+                    className="h-10 w-10 rounded-full border border-[var(--rf-border)] object-cover hover:ring-2 hover:ring-[var(--rf-accent)]"
+                  />
+                ) : (
+                  <div
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d] hover:ring-2 hover:ring-[var(--rf-accent)]"
+                    style={{ backgroundColor: 'var(--rf-accent)' }}
+                  >
+                    <UserIcon className="h-5 w-5" />
+                  </div>
+                )}
+              </Link>
               <div className="leading-tight">
                 <p className="text-xs font-bold text-[var(--rf-text)]">
                   {post.authorName}
                 </p>
-                <p className="text-[10px] text-[var(--rf-text-muted)]">
-                  {post.authorTier ?? '[최강 선등자]'}
+                <p className="text-[10px] font-semibold text-[var(--rf-text-muted)]">
+                  {getClimbingBadgeSummary(
+                    post.authorId,
+                    post.authorTier ?? '빌레이 미설정',
+                  )}
                 </p>
-                <p className="inline-flex items-center gap-1 text-[10px] text-[var(--rf-text-muted)]">
-                  {isAffiliationOfficiallyVerified(
+                {(() => {
+                  const aff = resolveAuthorAffiliation(
+                    post.authorId,
                     post.authorAffiliation,
-                    groups,
-                    metaMap,
                     post.targetGroupIds,
-                  ) && <VerifiedOrgMark size="xs" />}
-                  <span>{post.authorAffiliation ?? '<아주대산악부>'}</span>
-                </p>
+                  );
+                  return (
+                    <p className="inline-flex items-center gap-1 text-[10px] text-[var(--rf-text-muted)]">
+                      {aff.isVerified && <VerifiedOrgMark size="xs" />}
+                      <span>{aff.label}</span>
+                    </p>
+                  );
+                })()}
               </div>
             </div>
 

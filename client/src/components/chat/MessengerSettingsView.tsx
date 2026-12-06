@@ -146,7 +146,7 @@ export function MessengerSettingsView({
         const created = await createGroup({
           title: cleanName,
           description: safeDescription,
-          maxMembers: 100,
+          maxMembers: 30,
         });
 
         const entryCode = generateEntryCode(created.id);
@@ -251,7 +251,7 @@ export function MessengerSettingsView({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col p-4">
       <div className="mb-2 flex items-center justify-between">
         <button
           type="button"

@@ -1,6 +1,10 @@
 import { MapPin } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'react-toastify';
+import {
+  DEFAULT_SEOUL_CENTER,
+  resolveSafeCoordinates,
+} from '../../hooks/useKakaoMap';
 import { createSpotSubmission } from '../../services/submissionApi';
 import { REGION_OPTIONS, TERRAIN_LABELS, type TerrainType } from '../../types';
 import { extractErrorMessage } from '../../utils/errorMessage';
@@ -116,13 +120,14 @@ export function SpotSubmissionForm({
         spots={[]}
         selectedSpot={null}
         onMapClick={handleMapClick}
-        pickedLocation={{
-          latitude: Number(latitude) || 37.5665,
-          longitude: Number(longitude) || 126.978,
-        }}
-        initialCenter={{ latitude: 37.5665, longitude: 126.978 }}
+        pickedLocation={resolveSafeCoordinates(
+          latitude,
+          longitude,
+          DEFAULT_SEOUL_CENTER,
+        )}
+        initialCenter={DEFAULT_SEOUL_CENTER}
         initialLevel={8}
-        heightClassName="h-[220px]"
+        heightClassName="h-[240px] min-h-[240px]"
       />
 
       <form onSubmit={handleSubmit(onSubmit)} className="rf-card space-y-4 p-5">

@@ -12,6 +12,7 @@ import { Link, useParams } from 'react-router-dom';
 import { EmptyState } from '../components/common/EmptyState';
 import { KakaoMapView } from '../components/map/KakaoMapView';
 import { FALLBACK_CLIMBING_SPOTS } from '../data/fallbackSpots';
+import { resolveSafeCoordinates } from '../hooks/useKakaoMap';
 import { fetchSpotById } from '../services/spotApi';
 import { TERRAIN_LABELS, type ClimbingSpot } from '../types';
 
@@ -174,12 +175,12 @@ export function SpotDetailPage() {
           <KakaoMapView
             spots={[spot]}
             selectedSpot={spot}
-            initialCenter={{
-              latitude: spot.latitude,
-              longitude: spot.longitude,
-            }}
+            initialCenter={resolveSafeCoordinates(
+              spot.latitude,
+              spot.longitude,
+            )}
             initialLevel={5}
-            heightClassName="h-[260px]"
+            heightClassName="h-[280px] min-h-[280px]"
           />
 
           {/* Detailed Description & Parking */}

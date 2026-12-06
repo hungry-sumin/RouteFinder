@@ -37,12 +37,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const getClient = options.getClient ?? getSupabaseAdmin;
   const allowedOrigin =
     options.clientOrigin ?? process.env.CLIENT_URL ?? 'http://127.0.0.1:5173';
+  const allowedOrigins = allowedOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
   const app = express();
 
   app.use(
     cors({
-      origin: allowedOrigin,
+      origin: (requestOrigin, callback) => {
+        if (!requestOrigin || !allowedOrigins.includes(requestOrigin)) {
+          callback(null, false);
+          return;
+        }
+        callback(null, requestOrigin);
+      },
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
       credentials: false,

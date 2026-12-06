@@ -3,11 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../contexts/AuthContext';
+import { CREW_META_QUERY_KEY } from '../../hooks/useCrewMetaMap';
 import { joinGroup } from '../../services/communityApi';
 import type { ClimbingGroup } from '../../types';
 import {
+  addPendingJoinRequest,
   findGroupByEntryCode,
-  saveCrewMeta,
   type CrewType,
 } from '../../utils/crewMetaStorage';
 import { extractErrorMessage } from '../../utils/errorMessage';
@@ -71,12 +72,12 @@ export function MessengerJoinView({
     }
 
     if (meta?.joinPolicy === 'approval') {
-      const pending = new Set(meta.pendingUserIds ?? []);
-      pending.add(user.id);
-      saveCrewMeta({
-        ...meta,
-        pendingUserIds: Array.from(pending),
+      addPendingJoinRequest(group.id, {
+        userId: user.id,
+        userName: user.name,
+        userAvatar: user.avatar,
       });
+      await queryClient.invalidateQueries({ queryKey: CREW_META_QUERY_KEY });
       setStatusNotice(
         `'${meta.titleOverride || group.title}'에 승인 대기 요청이 접수되었습니다. 방장 승인 후 참여가 완료됩니다.`,
       );
@@ -90,6 +91,7 @@ export function MessengerJoinView({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['my-joined-groups', user.id] }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
+        queryClient.invalidateQueries({ queryKey: CREW_META_QUERY_KEY }),
       ]);
       toast.success(`'${meta?.titleOverride || group.title}'에 참여했습니다.`);
       onJoined();

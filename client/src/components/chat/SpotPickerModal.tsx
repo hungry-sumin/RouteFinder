@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPin, X } from 'lucide-react';
+import {
+  DEFAULT_SEOUL_CENTER,
+  resolveSafeCoordinates,
+} from '../../hooks/useKakaoMap';
 import { useSpots } from '../../hooks/useSpots';
 import type { ClimbingSpot } from '../../types';
 import { KakaoMapView } from '../map/KakaoMapView';
@@ -67,17 +71,21 @@ export function SpotPickerModal({
             selectedSpot={selectedSpot}
             onSelectSpot={(spot) => {
               setSelectedSpot(spot);
-              setPickedCoords({
-                latitude: spot.latitude,
-                longitude: spot.longitude,
-              });
+              setPickedCoords(
+                resolveSafeCoordinates(
+                  spot.latitude,
+                  spot.longitude,
+                  DEFAULT_SEOUL_CENTER,
+                ),
+              );
             }}
             onMapClick={(coords) => {
               setSelectedSpot(null);
               setPickedCoords(coords);
             }}
             pickedLocation={pickedCoords}
-            heightClassName="h-[240px]"
+            visible={open}
+            heightClassName="h-[260px] min-h-[260px]"
           />
 
           {pickedCoords && !selectedSpot && (
@@ -115,11 +123,16 @@ export function SpotPickerModal({
                   <button
                     type="button"
                     onClick={() => {
+                      const coords = resolveSafeCoordinates(
+                        spot.latitude,
+                        spot.longitude,
+                        DEFAULT_SEOUL_CENTER,
+                      );
                       onSelect({
                         name: spot.name,
                         spotId: spot.id,
-                        latitude: spot.latitude,
-                        longitude: spot.longitude,
+                        latitude: coords.latitude,
+                        longitude: coords.longitude,
                       });
                       onClose();
                     }}

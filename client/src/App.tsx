@@ -18,6 +18,7 @@ import { SignupPage } from './pages/SignupPage';
 import { SpotsPage } from './pages/SpotsPage';
 import { SpotDetailPage } from './pages/SpotDetailPage';
 import { SubmitSpotPage } from './pages/SubmitSpotPage';
+import { UserProfilePage } from './pages/UserProfilePage';
 import { AdminRoute } from './routes/AdminRoute';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 
@@ -59,6 +60,7 @@ export default function App() {
                   }
                 />
                 <Route path="/community/:id" element={<CommunityDetailPage />} />
+                <Route path="/users/:userId" element={<UserProfilePage />} />
                 <Route
                   path="/dashboard"
                   element={

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BookOpen,
@@ -7,16 +7,22 @@ import {
   MessageSquareText,
   PenSquare,
   Search,
+  User as UserIcon,
   X,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { EmptyState } from '../components/common/EmptyState';
 import { VerifiedOrgMark } from '../components/common/VerifiedOrgMark';
 import { useAuth } from '../contexts/AuthContext';
+import { useMessenger } from '../contexts/MessengerContext';
 import { useCrewMetaMap } from '../hooks/useCrewMetaMap';
 import { fetchGroups, fetchMyJoinedGroupIds } from '../services/communityApi';
-import { isAffiliationOfficiallyVerified } from '../utils/crewMetaStorage';
+import {
+  isAffiliationOfficiallyVerified,
+  isGroupOfficiallyVerified,
+  isOrganizationGroup,
+} from '../utils/crewMetaStorage';
 import {
   COMMUNITY_FILTER_TABS,
   canViewPost,
@@ -31,12 +37,38 @@ const PAGE_SIZE = 7;
 
 export function CommunityPage() {
   const { user } = useAuth();
+  const { setView: setMessengerView } = useMessenger();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [guideModalOpen, setGuideModalOpen] = useState(false);
-  const [filterTab, setFilterTab] = useState<CommunityFilterTab>('전체');
+  const [filterTab, setFilterTab] = useState<CommunityFilterTab>(() => {
+    const param = searchParams.get('category');
+    return COMMUNITY_FILTER_TABS.includes(param as CommunityFilterTab)
+      ? (param as CommunityFilterTab)
+      : '전체';
+  });
+  const [selectedOrgId, setSelectedOrgId] = useState<string>(
+    () => searchParams.get('orgId') || 'all',
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(0);
+
+  useEffect(() => {
+    const categoryParam = searchParams.get('category');
+    const orgIdParam = searchParams.get('orgId');
+    if (
+      categoryParam &&
+      COMMUNITY_FILTER_TABS.includes(categoryParam as CommunityFilterTab)
+    ) {
+      setFilterTab(categoryParam as CommunityFilterTab);
+      setCurrentPage(0);
+    }
+    if (orgIdParam) {
+      setSelectedOrgId(orgIdParam);
+      setCurrentPage(0);
+    }
+  }, [searchParams]);
 
   const { data: groups = [] } = useQuery({
     queryKey: ['groups'],
@@ -61,6 +93,18 @@ export function CommunityPage() {
     return next;
   }, [joinedIds, groups, user]);
 
+  const myOrganizations = useMemo(() => {
+    if (!user) return [];
+    return groups.filter(
+      (g) => joinedSet.has(g.id) && isOrganizationGroup(g, metaMap),
+    );
+  }, [groups, joinedSet, metaMap, user]);
+
+  const myOrgIdSet = useMemo(
+    () => new Set(myOrganizations.map((org) => org.id)),
+    [myOrganizations],
+  );
+
   const { data: allPosts = [] } = useQuery({
     queryKey: ['community-posts'],
     queryFn: () => listCommunityPosts(),
@@ -70,8 +114,8 @@ export function CommunityPage() {
     const q = searchQuery.trim().toLowerCase();
 
     const visiblePosts = allPosts.filter((post) => {
-      if (!canViewPost(post, user?.id ?? null, joinedSet)) return false;
-      if (!matchesCommunityFilter(post, filterTab)) return false;
+      if (!canViewPost(post, user?.id ?? null, myOrgIdSet)) return false;
+      if (!matchesCommunityFilter(post, filterTab, selectedOrgId)) return false;
       if (q) {
         const hay = `${post.title} ${post.content} ${post.authorName}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -83,13 +127,13 @@ export function CommunityPage() {
     const popular = visiblePosts.filter(isPopularPost);
     const regular = visiblePosts.filter((p) => !isPopularPost(p));
     return [...popular, ...regular];
-  }, [allPosts, user?.id, joinedSet, filterTab, searchQuery]);
+  }, [allPosts, user?.id, myOrgIdSet, filterTab, selectedOrgId, searchQuery]);
 
   const hiddenRestrictedCount = useMemo(
     () =>
-      allPosts.filter((p) => !canViewPost(p, user?.id ?? null, joinedSet))
+      allPosts.filter((p) => !canViewPost(p, user?.id ?? null, myOrgIdSet))
         .length,
-    [allPosts, user?.id, joinedSet],
+    [allPosts, user?.id, myOrgIdSet],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredPosts.length / PAGE_SIZE));
@@ -99,10 +143,37 @@ export function CommunityPage() {
     (safePage + 1) * PAGE_SIZE,
   );
 
+  const handleSelectFilterTab = (nextTab: CommunityFilterTab) => {
+    setFilterTab(nextTab);
+    setCurrentPage(0);
+    if (nextTab === '단체') {
+      const nextParams: Record<string, string> = { category: '단체' };
+      if (selectedOrgId !== 'all') nextParams.orgId = selectedOrgId;
+      setSearchParams(nextParams, { replace: true });
+    } else {
+      setSelectedOrgId('all');
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  const handleSelectOrgFilter = (orgId: string) => {
+    setSelectedOrgId(orgId);
+    setCurrentPage(0);
+    if (orgId === 'all') {
+      setSearchParams({ category: '단체' }, { replace: true });
+    } else {
+      setSearchParams({ category: '단체', orgId }, { replace: true });
+    }
+  };
+
   const handleWriteClick = () => {
     if (!user) {
       toast.info('로그인 후 게시글을 작성할 수 있습니다.');
       navigate('/login');
+      return;
+    }
+    if (filterTab === '단체' && selectedOrgId !== 'all') {
+      navigate(`/community/new?orgId=${encodeURIComponent(selectedOrgId)}`);
       return;
     }
     navigate('/community/new');
@@ -145,10 +216,7 @@ export function CommunityPage() {
               <button
                 key={tab}
                 type="button"
-                onClick={() => {
-                  setFilterTab(tab);
-                  setCurrentPage(0);
-                }}
+                onClick={() => handleSelectFilterTab(tab)}
                 className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-all ${
                   active
                     ? 'border border-[var(--rf-border)] bg-[var(--rf-secondary)] text-[var(--rf-text-on-dark)] shadow-sm'
@@ -161,6 +229,74 @@ export function CommunityPage() {
           })}
         </div>
       </div>
+
+      {/* Organization Filter Capsules when '단체' Tab Active */}
+      {filterTab === '단체' && (
+        <div className="rounded-2xl border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-surface)] p-3">
+          {!user || myOrganizations.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <p className="font-semibold text-[var(--rf-text-muted)]">
+                소속된 단체가 없습니다. 등반 메신저에서 단체를 등록하거나 참여하면 단체 전용 게시판을 이용할 수 있습니다.
+              </p>
+              {user && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMessengerView('settings')}
+                    className="rounded-full border border-[var(--rf-border)] bg-[var(--rf-accent)] px-3 py-1 text-[11px] font-bold text-[#1d201d]"
+                  >
+                    단체 등록
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMessengerView('join')}
+                    className="rounded-full border border-[var(--rf-border)] bg-[var(--rf-bg)] px-3 py-1 text-[11px] font-bold text-[var(--rf-text)]"
+                  >
+                    단체 참여
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-bold text-[var(--rf-text)]">
+                내 소속 단체:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSelectOrgFilter('all')}
+                className={`rounded-full border border-[var(--rf-border)] px-3 py-1 text-xs font-bold transition-colors ${
+                  selectedOrgId === 'all'
+                    ? 'bg-[var(--rf-secondary)] text-[var(--rf-text-on-dark)]'
+                    : 'bg-[var(--rf-bg)] text-[var(--rf-text)] hover:bg-[var(--rf-accent-soft)]'
+                }`}
+              >
+                내 소속 단체 전체
+              </button>
+              {myOrganizations.map((org) => {
+                const orgName = metaMap[org.id]?.titleOverride ?? org.title;
+                const verified = isGroupOfficiallyVerified(org.id, metaMap);
+                const active = selectedOrgId === org.id;
+                return (
+                  <button
+                    key={org.id}
+                    type="button"
+                    onClick={() => handleSelectOrgFilter(org.id)}
+                    className={`inline-flex items-center gap-1 rounded-full border border-[var(--rf-border)] px-3 py-1 text-xs font-bold transition-colors ${
+                      active
+                        ? 'bg-[var(--rf-secondary)] text-[var(--rf-text-on-dark)]'
+                        : 'bg-[var(--rf-bg)] text-[var(--rf-text)] hover:bg-[var(--rf-accent-soft)]'
+                    }`}
+                  >
+                    {verified && <VerifiedOrgMark size="xs" />}
+                    <span>{orgName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Search + Write Button Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -251,8 +387,47 @@ export function CommunityPage() {
                   {leftLabel}
                 </span>
 
+                {/* Clickable Author Circular Avatar */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/users/${post.authorId}`);
+                  }}
+                  title={`${post.authorName} 프로필 보기`}
+                  className="shrink-0 rounded-full transition-transform hover:scale-105"
+                  aria-label={`${post.authorName} 프로필 보기`}
+                >
+                  {post.authorAvatar ? (
+                    <img
+                      src={post.authorAvatar}
+                      alt={post.authorName}
+                      className="h-7 w-7 rounded-full border border-[var(--rf-border)] object-cover hover:ring-2 hover:ring-[var(--rf-accent)]"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d] hover:ring-2 hover:ring-[var(--rf-accent)]"
+                      style={{ backgroundColor: 'var(--rf-accent)' }}
+                    >
+                      <UserIcon className="h-3.5 w-3.5" />
+                    </div>
+                  )}
+                </button>
+
                 {/* Center Light Beige Title Capsule */}
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-[var(--rf-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--rf-text)]">
+                  {post.visibility !== '전체' && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--rf-border)] bg-[var(--rf-accent)] px-2 py-0.5 text-[10px] font-bold text-[#1d201d]">
+                      <Lock className="h-2.5 w-2.5" />
+                      <span>
+                        {post.targetGroupNames?.[0]
+                          ? post.targetGroupNames[0]
+                          : post.visibility === '내가 속한 단체 전체'
+                            ? '소속 단체 전체'
+                            : '단체 전용'}
+                      </span>
+                    </span>
+                  )}
                   {isAffiliationOfficiallyVerified(
                     post.authorAffiliation,
                     groups,

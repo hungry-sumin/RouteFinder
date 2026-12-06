@@ -1,12 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useAuth } from '../contexts/AuthContext';
 import { useSpots } from '../hooks/useSpots';
 import { createLog } from '../services/communityApi';
+import { saveLogLocalPhoto } from '../services/userProfileService';
 import { extractErrorMessage } from '../utils/errorMessage';
 
 interface NewLogFormValues {
@@ -25,11 +26,13 @@ export function DashboardLogNewPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [localImageDataUrl, setLocalImageDataUrl] = useState('');
 
   const {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { isSubmitting },
   } = useForm<NewLogFormValues>({
     defaultValues: {
@@ -52,6 +55,33 @@ export function DashboardLogNewPage() {
     }
   }, [searchParams, spots, setValue]);
 
+  const watchedPhotoUrl = watch('photoUrl');
+  const previewImageSrc =
+    localImageDataUrl ||
+    (watchedPhotoUrl.trim().startsWith('https://')
+      ? watchedPhotoUrl.trim()
+      : '');
+
+  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('이미지 파일만 첨부할 수 있습니다.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('이미지는 2MB 이하만 첨부할 수 있습니다.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setLocalImageDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const onSubmit = async (values: NewLogFormValues) => {
     const trimmedPhoto = values.photoUrl.trim();
     if (trimmedPhoto && !trimmedPhoto.startsWith('https://')) {
@@ -61,7 +91,7 @@ export function DashboardLogNewPage() {
 
     try {
       const matched = spots.find((s) => s.name === values.spotName.trim());
-      await createLog({
+      const created = await createLog({
         spotName: values.spotName.trim(),
         spotId: matched?.id ?? null,
         routeName: values.routeName.trim(),
@@ -71,6 +101,10 @@ export function DashboardLogNewPage() {
         photoUrl: trimmedPhoto || null,
         isCompleted: values.isCompleted,
       });
+
+      if (localImageDataUrl) {
+        saveLogLocalPhoto(created.id, localImageDataUrl);
+      }
 
       await queryClient.invalidateQueries({ queryKey: ['my-logs', user?.id] });
       toast.success('등반 기록이 추가되었습니다.');
@@ -163,6 +197,53 @@ export function DashboardLogNewPage() {
               className="mt-1 w-full rounded-xl border border-[var(--rf-border-subtle)] bg-[var(--rf-surface-elevated)] px-3 py-2 text-sm"
             />
           </div>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-[var(--rf-border-subtle)] bg-[var(--rf-bg)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--rf-text)]">
+              이미지 첨부 (선택사항)
+            </span>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--rf-border)] bg-[var(--rf-accent)] px-3 py-1 text-[11px] font-bold text-[#1d201d] hover:opacity-90">
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>사진 선택</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
+              {previewImageSrc && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalImageDataUrl('');
+                    setValue('photoUrl', '');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>삭제</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {previewImageSrc ? (
+            <div className="overflow-hidden rounded-lg border border-[var(--rf-border-subtle)] bg-white">
+              <img
+                src={previewImageSrc}
+                alt="첨부 미리보기"
+                className="max-h-44 w-full object-cover"
+              />
+            </div>
+          ) : (
+            <p className="text-[11px] text-[var(--rf-text-muted)]">
+              사진을 첨부하지 않아도 등반 기록을 저장할 수 있습니다.
+            </p>
+          )}
         </div>
 
         <div>

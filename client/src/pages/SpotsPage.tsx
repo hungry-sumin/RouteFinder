@@ -14,8 +14,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { EmptyState } from '../components/common/EmptyState';
 import { KakaoMapView } from '../components/map/KakaoMapView';
 import { useSpots } from '../hooks/useSpots';
-import { TERRAIN_LABELS, type ClimbingSpot } from '../types';
+import type { ClimbingSpot } from '../types';
 import { filterClimbingSpots } from '../utils/spotFilter';
+import { getSpotTerrains } from '../utils/spotTerrain';
 
 const REGION_PILLS = [
   '전체',
@@ -115,6 +116,7 @@ export function SpotsPage() {
   const navigate = useNavigate();
 
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [hasOpenedMap, setHasOpenedMap] = useState(false);
   const [regionFilter, setRegionFilter] = useState<string>('전체');
   const [featureFilter, setFeatureFilter] = useState<string>('전체');
   const [searchQuery, setSearchQuery] = useState('');
@@ -256,7 +258,10 @@ export function SpotsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setViewMode('map')}
+            onClick={() => {
+              setHasOpenedMap(true);
+              setViewMode('map');
+            }}
             className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 transition-colors ${
               viewMode === 'map'
                 ? 'bg-[var(--rf-secondary)] text-[var(--rf-text-on-dark)]'
@@ -269,15 +274,15 @@ export function SpotsPage() {
         </div>
       </div>
 
-      {/* Kakao Maps View (preserved mounted or visible toggle with map.relayout()) */}
-      {viewMode === 'map' && (
-        <div className="space-y-3">
+      {/* Kakao Maps View (preserved mounted once opened so toggle triggers map.relayout()) */}
+      {(hasOpenedMap || viewMode === 'map') && (
+        <div className={viewMode === 'map' ? 'space-y-3' : 'hidden'}>
           <KakaoMapView
             spots={filteredSpots}
             selectedSpot={selectedSpot}
             onSelectSpot={setSelectedSpot}
             visible={viewMode === 'map'}
-            heightClassName="h-[360px] sm:h-[420px]"
+            heightClassName="h-[400px] min-h-[400px] sm:h-[440px]"
           />
 
           {selectedSpot && (
@@ -300,6 +305,15 @@ export function SpotsPage() {
                   >
                     #{selectedSpot.region}
                   </span>
+                  {getSpotTerrains(selectedSpot).map((terrain) => (
+                    <span
+                      key={terrain}
+                      className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-[#1d201d]"
+                      style={{ backgroundColor: 'var(--rf-accent)' }}
+                    >
+                      #{terrain}
+                    </span>
+                  ))}
                   <span
                     className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-[#1d201d]"
                     style={{ backgroundColor: 'var(--rf-accent)' }}
@@ -364,22 +378,25 @@ export function SpotsPage() {
                 }}
               >
                 {/* Top Capsule Tags */}
-                <div className="grid grid-cols-12 items-center gap-2">
-                  <span className="col-span-5 truncate rounded-full bg-[var(--rf-bg)] px-3 py-1 text-xs font-bold text-[var(--rf-text)]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="max-w-[46%] truncate rounded-full bg-[var(--rf-bg)] px-3 py-1 text-xs font-bold text-[var(--rf-text)]">
                     #{spot.name}
                   </span>
                   <span
-                    className="col-span-3 truncate rounded-full px-2 py-1 text-center text-[11px] font-semibold text-[#1d201d]"
+                    className="truncate rounded-full px-2.5 py-1 text-center text-[11px] font-semibold text-[#1d201d]"
                     style={{ backgroundColor: 'var(--rf-accent)' }}
                   >
                     #{spot.region}
                   </span>
-                  <span
-                    className="col-span-4 truncate rounded-full px-2 py-1 text-center text-[11px] font-semibold text-[#1d201d]"
-                    style={{ backgroundColor: 'var(--rf-accent)' }}
-                  >
-                    #{TERRAIN_LABELS[spot.terrainType]}
-                  </span>
+                  {getSpotTerrains(spot).map((terrain) => (
+                    <span
+                      key={terrain}
+                      className="truncate rounded-full px-2.5 py-1 text-center text-[11px] font-semibold text-[#1d201d]"
+                      style={{ backgroundColor: 'var(--rf-accent)' }}
+                    >
+                      #{terrain}
+                    </span>
+                  ))}
                 </div>
 
                 {/* Bottom 2-Split: Left Photo/Placeholder + Right Info Card */}

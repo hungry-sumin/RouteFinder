@@ -8,6 +8,7 @@ export interface CreateSpotPayload {
   latitude: number;
   longitude: number;
   terrainType: TerrainType;
+  terrain?: string;
   gradeMin: string;
   gradeMax: string;
   difficultyTags?: string[];

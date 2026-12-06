@@ -7,6 +7,7 @@ export type PostCategory =
 
 export type CommunityFilterTab =
   | '전체'
+  | '단체'
   | '모집해요'
   | '질문해요'
   | '일상 나눠요'
@@ -24,8 +25,26 @@ export interface PostFormatting {
 
 export interface CommunityReport {
   userId: string;
+  reporterName?: string;
   reason: string;
   createdAt: string;
+}
+
+export type ReportTargetType = '게시글' | '댓글';
+
+export interface CommunityReportItem {
+  id: string;
+  targetType: ReportTargetType;
+  postId: string;
+  postTitle: string;
+  commentId?: string;
+  targetContent: string;
+  authorId: string;
+  authorName: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  reportedAt: string;
 }
 
 export interface CommunityComment {
@@ -52,6 +71,7 @@ export interface CommunityPost {
   category: PostCategory;
   visibility: PostVisibility;
   targetGroupIds: string[];
+  targetGroupNames?: string[];
   formatting: PostFormatting;
   imageDataUrl?: string | null;
   authorId: string;
@@ -77,6 +97,7 @@ export const POST_CATEGORIES: readonly PostCategory[] = [
 
 export const COMMUNITY_FILTER_TABS: readonly CommunityFilterTab[] = [
   '전체',
+  '단체',
   '모집해요',
   '질문해요',
   '일상 나눠요',
@@ -96,254 +117,21 @@ export const REPORT_REASONS = [
   '개인정보 노출 / 기타',
 ] as const;
 
-const STORAGE_KEY = 'routefinder_community_posts_v1';
-
-const SEED_POSTS: CommunityPost[] = [
-  {
-    id: 'seed-post-1',
-    title: '자운암장 낙석 조심하세요',
-    content:
-      '오늘 오전 자운암장 어프로치 구간에서 작은 낙석이 있었습니다. 헬멧 꼭 착용하시고 빌레이 보실 때 머리 위 확인하세요! #북한산인수봉 방문하시는 분들도 해빙기 낙석 주의하시기 바랍니다.',
-    category: '궁금해요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-1',
-    authorName: '산악안전지킴이',
-    authorTier: '[최강 선등자]',
-    authorAffiliation: '<북한산산악회>',
-    likedUserIds: Array.from({ length: 24 }, (_, i) => `seed-like-${i}`),
-    comments: [
-      {
-        id: 'seed-cmt-1',
-        postId: 'seed-post-1',
-        parentId: null,
-        authorId: 'seed-user-2',
-        authorName: '주말리드러',
-        authorTier: '[우수 빌레이어]',
-        authorAffiliation: '<수도권클라이밍>',
-        content: '좋은 정보 감사합니다! 이번 주 주말에 헬멧 꼭 챙겨가야겠네요.',
-        createdAt: '2026-12-05T09:30:00Z',
-        likedUserIds: ['seed-user-1'],
-        reportedByUserIds: [],
-      },
-      {
-        id: 'seed-cmt-2',
-        postId: 'seed-post-1',
-        parentId: 'seed-cmt-1',
-        authorId: 'seed-user-1',
-        authorName: '산악안전지킴이',
-        authorTier: '[최강 선등자]',
-        authorAffiliation: '<북한산산악회>',
-        content: '네, 즐겁고 안전한 등반 되세요!',
-        createdAt: '2026-12-05T09:45:00Z',
-        likedUserIds: [],
-        reportedByUserIds: [],
-      },
-    ],
-    reportedByUserIds: [],
-    createdAt: '2026-12-05T09:00:00Z',
-    updatedAt: '2026-12-05T09:00:00Z',
-  },
-  {
-    id: 'seed-post-2',
-    title: '4/25 삼성산 숨은암장 등반 가실 분',
-    content:
-      '선등 빌레이 가능자가 주변에 없어서 글 올립니다. 저도 선등 빌레이 볼 수 있습니다.\n가능하신 분 개인 메신저나 댓글로 연락주시면 답변드리겠습니다.\n\n등반지 정보 첨부합니다. #숨은암장 #북한산인수봉',
-    category: '크루 구해요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-3',
-    authorName: '아주대클라이머',
-    authorTier: '[최강 선등자]',
-    authorAffiliation: '<아주대산악부>',
-    likedUserIds: ['seed-like-a', 'seed-like-b', 'seed-like-c'],
-    comments: [
-      {
-        id: 'seed-cmt-3',
-        postId: 'seed-post-2',
-        parentId: null,
-        authorId: 'seed-user-4',
-        authorName: '수원클라이머',
-        authorTier: '[우수 빌레이어]',
-        authorAffiliation: '<아주대산악부>',
-        content: '안녕하세요. 빌레이 가능하여 연락드립니다.',
-        createdAt: '2026-12-05T08:10:00Z',
-        likedUserIds: ['seed-user-3'],
-        reportedByUserIds: [],
-      },
-      {
-        id: 'seed-cmt-4',
-        postId: 'seed-post-2',
-        parentId: 'seed-cmt-3',
-        authorId: 'seed-user-3',
-        authorName: '아주대클라이머',
-        authorTier: '[최강 선등자]',
-        authorAffiliation: '<아주대산악부>',
-        content: '안녕하세요! 메신저로 개인 연락 드렸습니다.\n연락 주셔서 감사합니다.',
-        createdAt: '2026-12-05T08:25:00Z',
-        likedUserIds: [],
-        reportedByUserIds: [],
-      },
-    ],
-    reportedByUserIds: [],
-    createdAt: '2026-12-05T08:00:00Z',
-    updatedAt: '2026-12-05T08:00:00Z',
-  },
-  {
-    id: 'seed-post-3',
-    title: '오늘 #더클라임연남 첫 V4 완등했습니다!',
-    content:
-      '두 달 동안 안 풀리던 다이내믹 코디 문제 드디어 완등했어요. 발 스텝 위치를 조금 낮추니까 바로 잡히네요.',
-    category: '일상 나눠요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-5',
-    authorName: '연남볼더러',
-    authorTier: '[실내 볼더러]',
-    authorAffiliation: '<연남크루>',
-    likedUserIds: ['seed-like-1', 'seed-like-2'],
-    comments: [],
-    reportedByUserIds: [],
-    createdAt: '2026-12-04T20:00:00Z',
-    updatedAt: '2026-12-04T20:00:00Z',
-  },
-  {
-    id: 'seed-post-4',
-    title: '입문용 암벽화 다운사이징 어느 정도가 좋을까요?',
-    content:
-      '실내 볼더링 위주로 3개월째 다니고 있는데 두 번째 암벽화는 정사이즈 대비 5mm 정도 작게 신어도 괜찮을까요?',
-    category: '궁금해요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-6',
-    authorName: '초보등반가',
-    authorTier: '[입문 클라이머]',
-    authorAffiliation: '<자유등반>',
-    likedUserIds: ['seed-like-1'],
-    comments: [],
-    reportedByUserIds: [],
-    createdAt: '2026-12-04T15:00:00Z',
-    updatedAt: '2026-12-04T15:00:00Z',
-  },
-  {
-    id: 'seed-post-5',
-    title: '#선운산투구바위 원정 등반 루트 컨디션 공유',
-    content:
-      '어제 #선운산투구바위 다녀왔는데 바위 표면이 바짝 말라 있어 마찰력이 아주 좋았습니다. 그늘 구간은 조금 쌀쌀하니 경량 패딩 챙기세요.',
-    category: '등반 공유해요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-7',
-    authorName: '투구마스터',
-    authorTier: '[리드 클라이머]',
-    authorAffiliation: '<전라원정대>',
-    likedUserIds: ['seed-like-1', 'seed-like-2'],
-    comments: [],
-    reportedByUserIds: [],
-    createdAt: '2026-12-03T18:00:00Z',
-    updatedAt: '2026-12-03T18:00:00Z',
-  },
-  {
-    id: 'seed-post-6',
-    title: '평일 저녁 #간현암 리드 파트너 구합니다',
-    content:
-      '수요일 저녁 또는 금요일 오전 #간현암 5.10~5.11 루트 함께 등반하실 분 찾습니다.',
-    category: '크루 구해요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-8',
-    authorName: '섬강클라이머',
-    authorTier: '[우수 빌레이어]',
-    authorAffiliation: '<강원리드>',
-    likedUserIds: [],
-    comments: [],
-    reportedByUserIds: [],
-    createdAt: '2026-12-02T14:00:00Z',
-    updatedAt: '2026-12-02T14:00:00Z',
-  },
-  {
-    id: 'seed-post-7',
-    title: '초크백 세탁 주기 다들 어떻게 하시나요?',
-    content:
-      '액체 초크랑 가루 초크 같이 쓰다 보니 안쪽이 금방 뭉치는데 세탁기 돌려도 괜찮나요?',
-    category: '일상 나눠요',
-    visibility: '전체',
-    targetGroupIds: [],
-    formatting: {
-      fontSize: 'base',
-      bold: false,
-      italic: false,
-      underline: false,
-      align: 'left',
-    },
-    authorId: 'seed-user-9',
-    authorName: '초크요정',
-    authorTier: '[입문 클라이머]',
-    authorAffiliation: '<자유등반>',
-    likedUserIds: [],
-    comments: [],
-    reportedByUserIds: [],
-    createdAt: '2026-12-01T11:00:00Z',
-    updatedAt: '2026-12-01T11:00:00Z',
-  },
-];
+const STORAGE_KEY = 'routefinder_community_posts_v2';
 
 function readPosts(): CommunityPost[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_POSTS));
-      return SEED_POSTS;
+      return [];
     }
-    const parsed = JSON.parse(raw) as CommunityPost[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return SEED_POSTS;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
     }
-    return parsed;
+    return parsed as CommunityPost[];
   } catch {
-    return SEED_POSTS;
+    return [];
   }
 }
 
@@ -373,8 +161,22 @@ export function getShortCategoryLabel(category: PostCategory): string {
 export function matchesCommunityFilter(
   post: CommunityPost,
   filter: CommunityFilterTab,
+  selectedOrgId?: string | null,
 ): boolean {
   if (filter === '전체') return true;
+  if (filter === '단체') {
+    const isOrgPost =
+      post.visibility === '내가 속한 단체' ||
+      post.visibility === '내가 속한 단체 전체';
+    if (!isOrgPost) return false;
+    if (selectedOrgId && selectedOrgId !== 'all') {
+      return (
+        post.visibility === '내가 속한 단체' &&
+        post.targetGroupIds.includes(selectedOrgId)
+      );
+    }
+    return true;
+  }
   if (filter === '모집해요') return post.category === '크루 구해요';
   if (filter === '질문해요') return post.category === '궁금해요';
   if (filter === '일상 나눠요') return post.category === '일상 나눠요';
@@ -418,6 +220,7 @@ export function createCommunityPost(input: {
   category: PostCategory;
   visibility: PostVisibility;
   targetGroupIds: string[];
+  targetGroupNames?: string[];
   formatting: PostFormatting;
   imageDataUrl?: string | null;
   authorId: string;
@@ -435,6 +238,10 @@ export function createCommunityPost(input: {
     visibility: input.visibility,
     targetGroupIds:
       input.visibility === '내가 속한 단체' ? input.targetGroupIds : [],
+    targetGroupNames:
+      input.visibility === '내가 속한 단체'
+        ? (input.targetGroupNames ?? [])
+        : [],
     formatting: input.formatting,
     imageDataUrl: input.imageDataUrl ?? null,
     authorId: input.authorId,
@@ -466,6 +273,7 @@ export function updateCommunityPost(
       | 'category'
       | 'visibility'
       | 'targetGroupIds'
+      | 'targetGroupNames'
       | 'formatting'
       | 'imageDataUrl'
     >
@@ -632,6 +440,7 @@ export function reportCommunityPost(
   postId: string,
   userId: string,
   reason = '기타',
+  reporterName?: string,
 ): { post: CommunityPost | null; alreadyReported: boolean } {
   const posts = readPosts();
   const idx = posts.findIndex((p) => p.id === postId);
@@ -646,7 +455,12 @@ export function reportCommunityPost(
     reportedByUserIds: [...posts[idx].reportedByUserIds, userId],
     reports: [
       ...(posts[idx].reports ?? []),
-      { userId, reason, createdAt: new Date().toISOString() },
+      {
+        userId,
+        reporterName: reporterName ?? userId,
+        reason,
+        createdAt: new Date().toISOString(),
+      },
     ],
   };
   writePosts(posts);
@@ -658,6 +472,7 @@ export function reportCommunityComment(
   commentId: string,
   userId: string,
   reason = '기타',
+  reporterName?: string,
 ): { post: CommunityPost | null; alreadyReported: boolean } {
   const posts = readPosts();
   const idx = posts.findIndex((p) => p.id === postId);
@@ -678,11 +493,168 @@ export function reportCommunityComment(
         reportedByUserIds: [...c.reportedByUserIds, userId],
         reports: [
           ...(c.reports ?? []),
-          { userId, reason, createdAt: new Date().toISOString() },
+          {
+            userId,
+            reporterName: reporterName ?? userId,
+            reason,
+            createdAt: new Date().toISOString(),
+          },
         ],
       };
     }),
   };
   writePosts(posts);
   return { post: posts[idx], alreadyReported: false };
+}
+
+export function listCommunityReports(): CommunityReportItem[] {
+  const posts = readPosts();
+  const items: CommunityReportItem[] = [];
+
+  for (const post of posts) {
+    const postReports = post.reports ?? [];
+    const postReportByUser = new Map(postReports.map((r) => [r.userId, r]));
+    for (const r of postReports) {
+      items.push({
+        id: `post:${post.id}:${r.userId}`,
+        targetType: '게시글',
+        postId: post.id,
+        postTitle: post.title,
+        targetContent: `${post.title}\n${post.content}`,
+        authorId: post.authorId,
+        authorName: post.authorName,
+        reporterId: r.userId,
+        reporterName: r.reporterName ?? r.userId,
+        reason: r.reason,
+        reportedAt: r.createdAt,
+      });
+    }
+    for (const userId of post.reportedByUserIds) {
+      if (postReportByUser.has(userId)) continue;
+      items.push({
+        id: `post:${post.id}:${userId}`,
+        targetType: '게시글',
+        postId: post.id,
+        postTitle: post.title,
+        targetContent: `${post.title}\n${post.content}`,
+        authorId: post.authorId,
+        authorName: post.authorName,
+        reporterId: userId,
+        reporterName: userId,
+        reason: '기타',
+        reportedAt: post.updatedAt || post.createdAt,
+      });
+    }
+
+    for (const cmt of post.comments) {
+      const cmtReports = cmt.reports ?? [];
+      const cmtReportByUser = new Map(cmtReports.map((r) => [r.userId, r]));
+      for (const r of cmtReports) {
+        items.push({
+          id: `comment:${post.id}:${cmt.id}:${r.userId}`,
+          targetType: '댓글',
+          postId: post.id,
+          postTitle: post.title,
+          commentId: cmt.id,
+          targetContent: cmt.content,
+          authorId: cmt.authorId,
+          authorName: cmt.authorName,
+          reporterId: r.userId,
+          reporterName: r.reporterName ?? r.userId,
+          reason: r.reason,
+          reportedAt: r.createdAt,
+        });
+      }
+      for (const userId of cmt.reportedByUserIds) {
+        if (cmtReportByUser.has(userId)) continue;
+        items.push({
+          id: `comment:${post.id}:${cmt.id}:${userId}`,
+          targetType: '댓글',
+          postId: post.id,
+          postTitle: post.title,
+          commentId: cmt.id,
+          targetContent: cmt.content,
+          authorId: cmt.authorId,
+          authorName: cmt.authorName,
+          reporterId: userId,
+          reporterName: userId,
+          reason: '기타',
+          reportedAt: cmt.updatedAt || cmt.createdAt,
+        });
+      }
+    }
+  }
+
+  return items.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt));
+}
+
+export function dismissCommunityReport(target: {
+  targetType: ReportTargetType;
+  postId: string;
+  commentId?: string;
+  reporterId?: string;
+}): void {
+  const posts = readPosts();
+  const next = posts.map((post) => {
+    if (post.id !== target.postId) return post;
+
+    if (target.targetType === '게시글') {
+      if (!target.reporterId) {
+        return { ...post, reportedByUserIds: [], reports: [] };
+      }
+      return {
+        ...post,
+        reportedByUserIds: post.reportedByUserIds.filter(
+          (id) => id !== target.reporterId,
+        ),
+        reports: (post.reports ?? []).filter(
+          (r) => r.userId !== target.reporterId,
+        ),
+      };
+    }
+
+    return {
+      ...post,
+      comments: post.comments.map((cmt) => {
+        if (cmt.id !== target.commentId) return cmt;
+        if (!target.reporterId) {
+          return { ...cmt, reportedByUserIds: [], reports: [] };
+        }
+        return {
+          ...cmt,
+          reportedByUserIds: cmt.reportedByUserIds.filter(
+            (id) => id !== target.reporterId,
+          ),
+          reports: (cmt.reports ?? []).filter(
+            (r) => r.userId !== target.reporterId,
+          ),
+        };
+      }),
+    };
+  });
+
+  writePosts(next);
+}
+
+export function adminDeleteReportedTarget(target: {
+  targetType: ReportTargetType;
+  postId: string;
+  commentId?: string;
+}): void {
+  const posts = readPosts();
+  if (target.targetType === '게시글') {
+    writePosts(posts.filter((p) => p.id !== target.postId));
+    return;
+  }
+
+  const next = posts.map((post) => {
+    if (post.id !== target.postId) return post;
+    return {
+      ...post,
+      comments: post.comments.filter(
+        (cmt) => cmt.id !== target.commentId && cmt.parentId !== target.commentId,
+      ),
+    };
+  });
+  writePosts(next);
 }

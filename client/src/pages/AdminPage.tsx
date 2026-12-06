@@ -12,9 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { AdminReportsTab } from '../components/admin/AdminReportsTab';
 import { OrgVerificationTab } from '../components/admin/OrgVerificationTab';
 import { EmptyState } from '../components/common/EmptyState';
 import { fetchAllUsers, updateUserType } from '../services/authApi';
+import { listCommunityReports } from '../services/communityService';
 import {
   createSpot,
   deleteSpot,
@@ -30,14 +32,20 @@ import {
 } from '../services/submissionApi';
 import {
   REGION_OPTIONS,
-  TERRAIN_LABELS,
   type ClimbingSpot,
   type TerrainType,
   type UserType,
 } from '../types';
 import { extractErrorMessage } from '../utils/errorMessage';
+import {
+  ROCK_TERRAIN_OPTIONS,
+  formatTerrainsString,
+  getSpotTerrains,
+  mergeTerrainsIntoDifficultyTags,
+  type RockTerrain,
+} from '../utils/spotTerrain';
 
-type AdminTab = 'submissions' | 'spots' | 'users' | 'verifications';
+type AdminTab = 'submissions' | 'spots' | 'users' | 'verifications' | 'reports';
 
 function extractSafeHttpsUrl(text: string): string | null {
   const match = text.match(/https:\/\/[^\s)]+/i);
@@ -66,6 +74,10 @@ export function AdminPage() {
   const [spotLat, setSpotLat] = useState('37.5665');
   const [spotLng, setSpotLng] = useState('126.978');
   const [spotTerrain, setSpotTerrain] = useState<TerrainType>('natural');
+  const [spotTerrains, setSpotTerrains] = useState<RockTerrain[]>(['크랙']);
+  const [subTerrainOverrides, setSubTerrainOverrides] = useState<
+    Record<string, RockTerrain[]>
+  >({});
   const [spotGradeMin, setSpotGradeMin] = useState('5.8');
   const [spotGradeMax, setSpotGradeMax] = useState('5.12a');
   const [spotDesc, setSpotDesc] = useState('');
@@ -86,9 +98,55 @@ export function AdminPage() {
     queryFn: fetchAllUsers,
   });
 
+  const { data: communityReports = [] } = useQuery({
+    queryKey: ['admin-community-reports'],
+    queryFn: () => listCommunityReports(),
+  });
+
+  const toggleSpotTerrain = (terrain: RockTerrain) => {
+    setSpotTerrains((prev) => {
+      if (prev.includes(terrain)) {
+        if (prev.length === 1) {
+          toast.info('최소 1개 이상의 지형을 선택해 주세요.');
+          return prev;
+        }
+        return prev.filter((item) => item !== terrain);
+      }
+      return [...prev, terrain];
+    });
+  };
+
+  const toggleSubmissionTerrain = (
+    subId: string,
+    baseTerrains: RockTerrain[],
+    terrain: RockTerrain,
+  ) => {
+    setSubTerrainOverrides((prev) => {
+      const current = prev[subId] ?? baseTerrains;
+      if (current.includes(terrain)) {
+        if (current.length === 1) {
+          toast.info('최소 1개 이상의 지형을 선택해 주세요.');
+          return prev;
+        }
+        return { ...prev, [subId]: current.filter((item) => item !== terrain) };
+      }
+      return { ...prev, [subId]: [...current, terrain] };
+    });
+  };
+
   const handleApprove = async (id: string) => {
     try {
-      await approveSpotSubmission(id);
+      const approvedSpot = await approveSpotSubmission(id);
+      const customTerrains = subTerrainOverrides[id];
+      if (customTerrains && customTerrains.length > 0) {
+        await updateSpot(approvedSpot.id, {
+          terrain: formatTerrainsString(customTerrains),
+          difficultyTags: mergeTerrainsIntoDifficultyTags(
+            approvedSpot.difficultyTags,
+            customTerrains,
+          ),
+        });
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-submissions'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-spots'] }),
@@ -128,6 +186,7 @@ export function AdminPage() {
     setSpotLat('37.5665');
     setSpotLng('126.978');
     setSpotTerrain('natural');
+    setSpotTerrains(['크랙']);
     setSpotGradeMin('5.8');
     setSpotGradeMax('5.12a');
     setSpotDesc('');
@@ -142,6 +201,7 @@ export function AdminPage() {
     setSpotLat(String(spot.latitude));
     setSpotLng(String(spot.longitude));
     setSpotTerrain(spot.terrainType);
+    setSpotTerrains(getSpotTerrains(spot));
     setSpotGradeMin(spot.gradeMin);
     setSpotGradeMax(spot.gradeMax);
     setSpotDesc(spot.description);
@@ -150,6 +210,9 @@ export function AdminPage() {
 
   const handleSubmitSpot = async (e: FormEvent) => {
     e.preventDefault();
+    const selectedTerrains = spotTerrains.length > 0 ? spotTerrains : (['크랙'] as RockTerrain[]);
+    const joinedTerrain = formatTerrainsString(selectedTerrains);
+
     try {
       if (editingSpot) {
         // Send ONLY changed fields so omitted fields preserve existing DB values
@@ -173,6 +236,14 @@ export function AdminPage() {
         }
         if (spotTerrain !== editingSpot.terrainType) {
           partialPayload.terrainType = spotTerrain;
+        }
+        const prevJoinedTerrain = formatTerrainsString(getSpotTerrains(editingSpot));
+        if (joinedTerrain !== prevJoinedTerrain) {
+          partialPayload.terrain = joinedTerrain;
+          partialPayload.difficultyTags = mergeTerrainsIntoDifficultyTags(
+            editingSpot.difficultyTags,
+            selectedTerrains,
+          );
         }
         if (spotGradeMin.trim() !== editingSpot.gradeMin) {
           partialPayload.gradeMin = spotGradeMin.trim();
@@ -200,6 +271,8 @@ export function AdminPage() {
           latitude: Number(spotLat),
           longitude: Number(spotLng),
           terrainType: spotTerrain,
+          terrain: joinedTerrain,
+          difficultyTags: selectedTerrains,
           gradeMin: spotGradeMin.trim(),
           gradeMax: spotGradeMax.trim(),
           description: spotDesc.trim(),
@@ -260,7 +333,7 @@ export function AdminPage() {
         </h1>
       </div>
 
-      {/* 3 Admin Tabs */}
+      {/* Admin Tabs */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-surface)] p-1.5 sm:rounded-full">
         {(
           [
@@ -268,6 +341,13 @@ export function AdminPage() {
             { key: 'spots', label: '등록 암장 관리' },
             { key: 'users', label: '사용자 관리' },
             { key: 'verifications', label: '단체 인증 심사' },
+            {
+              key: 'reports',
+              label:
+                communityReports.length > 0
+                  ? `신고 관리 (${communityReports.length})`
+                  : '신고 관리',
+            },
           ] as const
         ).map((item) => (
           <button
@@ -287,6 +367,9 @@ export function AdminPage() {
 
       {/* Tab 4: 단체 인증 심사 */}
       {tab === 'verifications' && <OrgVerificationTab />}
+
+      {/* Tab 5: 신고 관리 */}
+      {tab === 'reports' && <AdminReportsTab />}
 
       {/* Tab 1: 암장 제보 승인 대기 */}
       {tab === 'submissions' && (
@@ -334,6 +417,9 @@ export function AdminPage() {
             <div className="space-y-3">
               {submissions.map((sub) => {
                 const officialUrl = extractSafeHttpsUrl(sub.description);
+                const baseSubTerrains = getSpotTerrains(sub);
+                const activeSubTerrains =
+                  subTerrainOverrides[sub.id] ?? baseSubTerrains;
                 return (
                   <article
                     key={sub.id}
@@ -352,10 +438,41 @@ export function AdminPage() {
                             {sub.status}
                           </span>
                           <span className="text-xs opacity-85">
-                            {sub.region} · {TERRAIN_LABELS[sub.terrainType]} (
+                            {sub.region} · {formatTerrainsString(activeSubTerrains)} (
                             {sub.gradeMin}~{sub.gradeMax})
                           </span>
                         </div>
+                        {sub.status === 'pending' && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[11px] font-semibold text-[var(--rf-accent)]">
+                              지형 선택:
+                            </span>
+                            {ROCK_TERRAIN_OPTIONS.map((terrainOption) => {
+                              const selected =
+                                activeSubTerrains.includes(terrainOption);
+                              return (
+                                <button
+                                  key={terrainOption}
+                                  type="button"
+                                  onClick={() =>
+                                    toggleSubmissionTerrain(
+                                      sub.id,
+                                      baseSubTerrains,
+                                      terrainOption,
+                                    )
+                                  }
+                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                                    selected
+                                      ? 'border-[var(--rf-border)] bg-[var(--rf-accent)] text-[#1d201d]'
+                                      : 'border-white/25 bg-black/20 text-white/80 hover:bg-black/35'
+                                  }`}
+                                >
+                                  #{terrainOption}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         <p className="text-xs opacity-90">
                           주소: {sub.address} ({sub.latitude}, {sub.longitude})
                         </p>
@@ -446,7 +563,7 @@ export function AdminPage() {
               <h3 className="text-sm font-bold text-[var(--rf-text)]">
                 {editingSpot ? `암장 수정: ${editingSpot.name}` : '새 암장 등록'}
               </h3>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <input
                   value={spotName}
                   onChange={(e) => setSpotName(e.target.value)}
@@ -465,17 +582,35 @@ export function AdminPage() {
                     </option>
                   ))}
                 </select>
-                <select
-                  value={spotTerrain}
-                  onChange={(e) => setSpotTerrain(e.target.value as TerrainType)}
-                  className="rounded-xl border border-[var(--rf-border-subtle)] bg-white px-3 py-2 text-sm"
-                >
-                  {Object.entries(TERRAIN_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+              </div>
+              <div className="space-y-1.5 rounded-xl border border-[var(--rf-border-subtle)] bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--rf-text)]">
+                    지형 (복수 선택 가능)
+                  </span>
+                  <span className="text-[11px] font-semibold text-[var(--rf-text-muted)]">
+                    선택됨: {formatTerrainsString(spotTerrains)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROCK_TERRAIN_OPTIONS.map((terrainOption) => {
+                    const selected = spotTerrains.includes(terrainOption);
+                    return (
+                      <button
+                        key={terrainOption}
+                        type="button"
+                        onClick={() => toggleSpotTerrain(terrainOption)}
+                        className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                          selected
+                            ? 'border-[var(--rf-border)] bg-[var(--rf-accent)] text-[#1d201d]'
+                            : 'border-[var(--rf-border-subtle)] bg-[var(--rf-bg)] text-[var(--rf-text-muted)] hover:bg-[var(--rf-accent-soft)]'
+                        }`}
+                      >
+                        #{terrainOption}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <input
                 value={spotAddress}
@@ -569,7 +704,7 @@ export function AdminPage() {
                           {spot.name}
                         </button>
                         <span className="ml-2 text-[var(--rf-text-muted)]">
-                          {spot.region} · {TERRAIN_LABELS[spot.terrainType]} ·{' '}
+                          {spot.region} · {formatTerrainsString(getSpotTerrains(spot))} ·{' '}
                           {spot.gradeMin}~{spot.gradeMax}
                         </span>
                       </div>

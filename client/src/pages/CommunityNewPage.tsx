@@ -13,12 +13,13 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { VerifiedOrgMark } from '../components/common/VerifiedOrgMark';
 import { useAuth } from '../contexts/AuthContext';
+import { useCrewMetaMap } from '../hooks/useCrewMetaMap';
 import { useSpots } from '../hooks/useSpots';
 import { fetchGroups, fetchMyJoinedGroupIds } from '../services/communityApi';
 import {
   POST_CATEGORIES,
-  POST_VISIBILITIES,
   createCommunityPost,
   getCommunityPostById,
   updateCommunityPost,
@@ -26,6 +27,10 @@ import {
   type PostFormatting,
   type PostVisibility,
 } from '../services/communityService';
+import {
+  isGroupOfficiallyVerified,
+  isOrganizationGroup,
+} from '../utils/crewMetaStorage';
 import { findTagAutocompleteCandidates } from '../utils/tagParser';
 
 export function CommunityNewPage() {
@@ -34,11 +39,17 @@ export function CommunityNewPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const editPostId = searchParams.get('edit');
+  const initialOrgId = searchParams.get('orgId');
   const queryClient = useQueryClient();
+  const metaMap = useCrewMetaMap();
 
   const [category, setCategory] = useState<PostCategory>('크루 구해요');
-  const [visibility, setVisibility] = useState<PostVisibility>('전체');
-  const [targetGroupIds, setTargetGroupIds] = useState<string[]>([]);
+  const [visibility, setVisibility] = useState<PostVisibility>(
+    initialOrgId ? '내가 속한 단체' : '전체',
+  );
+  const [targetGroupIds, setTargetGroupIds] = useState<string[]>(
+    initialOrgId ? [initialOrgId] : [],
+  );
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
@@ -78,11 +89,15 @@ export function CommunityNewPage() {
     enabled: Boolean(user),
   });
 
-  const myGroups = useMemo(() => {
+  const myOrganizations = useMemo(() => {
     if (!user) return [];
     const set = new Set(joinedIds);
-    return groups.filter((g) => g.createdBy === user.id || set.has(g.id));
-  }, [groups, joinedIds, user]);
+    return groups.filter(
+      (g) =>
+        (g.createdBy === user.id || set.has(g.id)) &&
+        isOrganizationGroup(g, metaMap),
+    );
+  }, [groups, joinedIds, metaMap, user]);
 
   const autocompleteSpots = useMemo(
     () => findTagAutocompleteCandidates(content, spots),
@@ -142,6 +157,13 @@ export function CommunityNewPage() {
       return;
     }
 
+    const selectedOrgNames = myOrganizations
+      .filter((org) => targetGroupIds.includes(org.id))
+      .map((org) => metaMap[org.id]?.titleOverride ?? org.title);
+    const primaryAffiliation = myOrganizations[0]
+      ? `<${metaMap[myOrganizations[0].id]?.titleOverride ?? myOrganizations[0].title}>`
+      : undefined;
+
     if (editPostId) {
       updateCommunityPost(editPostId, user.id, {
         title,
@@ -149,6 +171,8 @@ export function CommunityNewPage() {
         category,
         visibility,
         targetGroupIds: visibility === '내가 속한 단체' ? targetGroupIds : [],
+        targetGroupNames:
+          visibility === '내가 속한 단체' ? selectedOrgNames : [],
         formatting,
         imageDataUrl,
       });
@@ -167,11 +191,13 @@ export function CommunityNewPage() {
       category,
       visibility,
       targetGroupIds,
+      targetGroupNames: selectedOrgNames,
       formatting,
       imageDataUrl,
       authorId: user.id,
       authorName: user.name,
       authorAvatar: user.avatar,
+      authorAffiliation: primaryAffiliation,
     });
 
     await queryClient.invalidateQueries({ queryKey: ['community-posts'] });
@@ -194,20 +220,6 @@ export function CommunityNewPage() {
 
   return (
     <div className="space-y-4">
-      {/* Top Charcoal Header */}
-      <div
-        className="rounded-2xl border-[1.5px] px-5 py-3 text-center shadow-sm"
-        style={{
-          backgroundColor: 'var(--rf-header-bg)',
-          borderColor: 'var(--rf-border)',
-          color: 'var(--rf-text-on-dark)',
-        }}
-      >
-        <h1 className="text-base font-bold tracking-wide sm:text-lg">
-          커뮤니티
-        </h1>
-      </div>
-
       {/* Subheader + Back Link + Divider */}
       <div className="relative flex items-center justify-center pb-2">
         <Link
@@ -252,63 +264,89 @@ export function CommunityNewPage() {
             </div>
           </div>
 
-          {/* Row 2: 게시물 노출 */}
+          {/* Row 2: 내 단체 태그 설정 (공개 범위) */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-[var(--rf-text)]">
-              게시물 노출 |
+              내 단체 태그 |
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
-              {POST_VISIBILITIES.map((vis) => {
-                const active = visibility === vis;
+              {(
+                [
+                  {
+                    key: '전체',
+                    label: '전체 공개 (단체 아니어도 볼 수 있음)',
+                  },
+                  {
+                    key: '내가 속한 단체 전체',
+                    label: '단체만 보기 (내 소속 단체 전체)',
+                  },
+                  {
+                    key: '내가 속한 단체',
+                    label: '단체만 보기 (특정 단체 선택)',
+                  },
+                ] as const
+              ).map((vis) => {
+                const active = visibility === vis.key;
                 return (
                   <button
-                    key={vis}
+                    key={vis.key}
                     type="button"
-                    onClick={() => setVisibility(vis)}
+                    onClick={() => {
+                      setVisibility(vis.key);
+                      if (
+                        vis.key === '내가 속한 단체' &&
+                        targetGroupIds.length === 0 &&
+                        myOrganizations.length === 1
+                      ) {
+                        setTargetGroupIds([myOrganizations[0].id]);
+                      }
+                    }}
                     className={`rounded-full border-[1.5px] border-[var(--rf-border)] px-3 py-1 font-semibold transition-colors ${
                       active
                         ? 'bg-[var(--rf-secondary)] text-[var(--rf-text-on-dark)]'
                         : 'bg-[var(--rf-bg)] text-[var(--rf-text)] hover:bg-[var(--rf-accent-soft)]'
                     }`}
                   >
-                    {vis}
+                    {vis.label}
                   </button>
                 );
               })}
             </div>
-            <span className="text-[11px] font-semibold text-[var(--rf-text-muted)]">
-              &gt; 단체 여러개일 때 선택 가능
-            </span>
           </div>
 
-          {/* Multi-select Group Picker when '내가 속한 단체' */}
+          {/* Multi-select Organization Picker when '내가 속한 단체' */}
           {visibility === '내가 속한 단체' && (
             <div className="rounded-xl border border-[var(--rf-border-subtle)] bg-[var(--rf-bg)] p-3">
               <p className="mb-2 text-[11px] font-bold text-[var(--rf-text-muted)]">
-                노출할 소속 단체 선택 (복수 선택 가능)
+                전용 노출할 소속 단체 선택 (복수 선택 가능 · 크루 제외)
               </p>
-              {myGroups.length === 0 ? (
+              {myOrganizations.length === 0 ? (
                 <p className="text-[11px] text-rose-700">
-                  현재 참여 중인 단체가 없습니다. 먼저 단체에 참여하거나
-                  &apos;전체&apos; 공개를 선택해 주세요.
+                  현재 소속된 단체가 없습니다. 오른쪽 등반 메신저 &gt; 단체 설정/참여하기에서
+                  단체에 가입하거나 &apos;전체 공개&apos;를 선택해 주세요.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {myGroups.map((g) => {
-                    const checked = targetGroupIds.includes(g.id);
+                  {myOrganizations.map((org) => {
+                    const checked = targetGroupIds.includes(org.id);
+                    const orgName = metaMap[org.id]?.titleOverride ?? org.title;
+                    const verified = isGroupOfficiallyVerified(org.id, metaMap);
                     return (
                       <button
-                        key={g.id}
+                        key={org.id}
                         type="button"
-                        onClick={() => toggleTargetGroup(g.id)}
-                        className={`rounded-full border border-[var(--rf-border)] px-3 py-1 text-[11px] font-semibold ${
+                        onClick={() => toggleTargetGroup(org.id)}
+                        className={`inline-flex items-center gap-1 rounded-full border border-[var(--rf-border)] px-3 py-1 text-[11px] font-semibold ${
                           checked
                             ? 'bg-[var(--rf-accent)] text-[#1d201d]'
                             : 'bg-[var(--rf-surface-elevated)] text-[var(--rf-text)]'
                         }`}
                       >
-                        {checked ? '✓ ' : ''}
-                        {g.title}
+                        {verified && <VerifiedOrgMark size="xs" />}
+                        <span>
+                          {checked ? '✓ ' : ''}
+                          {orgName}
+                        </span>
                       </button>
                     );
                   })}

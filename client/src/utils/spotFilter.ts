@@ -1,4 +1,5 @@
 import { TERRAIN_LABELS, type ClimbingSpot, type SpotFilterState } from '../types';
+import { getSpotTerrains } from './spotTerrain';
 
 export interface ExtendedSpotFilterState extends SpotFilterState {
   featureTag?: string;
@@ -45,7 +46,9 @@ export function filterClimbingSpots(
       return false;
     }
     if (normalizedFeature && normalizedFeature !== '전체') {
+      const resolvedTerrains = getSpotTerrains(spot);
       const featureHaystack = [
+        ...resolvedTerrains,
         TERRAIN_LABELS[spot.terrainType],
         spot.description,
         ...spot.difficultyTags,
@@ -70,6 +73,7 @@ export function filterClimbingSpots(
         spot.name,
         spot.region,
         spot.address,
+        ...getSpotTerrains(spot),
         TERRAIN_LABELS[spot.terrainType],
         spot.description,
         ...spot.difficultyTags,

@@ -1,9 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { Check, Search, User as UserIcon, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import type { MessengerView } from '../../contexts/MessengerContext';
+import { CREW_META_QUERY_KEY, useCrewMetaMap } from '../../hooks/useCrewMetaMap';
 import type { AppUser, ClimbingGroup, ClimbingSpot } from '../../types';
 import { extractGroupMeta } from '../../utils/communityCategory';
-import { getCrewMeta } from '../../utils/crewMetaStorage';
+import {
+  approvePendingJoinRequest,
+  getPendingRequestsForGroup,
+  isGroupOfficiallyVerified,
+  isOrganizationGroup,
+  rejectPendingJoinRequest,
+} from '../../utils/crewMetaStorage';
+import { VerifiedOrgMark } from '../common/VerifiedOrgMark';
 
 interface MessengerHomeViewProps {
   user: AppUser | null;
@@ -24,12 +36,64 @@ export function MessengerHomeView({
   onSelectRoom,
   onChangeView,
 }: MessengerHomeViewProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const metaMap = useCrewMetaMap();
   const [searchQuery, setSearchQuery] = useState('');
+  const [approvalModalOpen, setApprovalModalOpen] = useState(false);
 
   const spotById = useMemo(
     () => new Map(spots.map((s) => [s.id, s])),
     [spots],
   );
+
+  const joinedOrganizations = useMemo(
+    () =>
+      user
+        ? joinedGroups.filter((group) => isOrganizationGroup(group, metaMap))
+        : [],
+    [joinedGroups, metaMap, user],
+  );
+
+  const ledPendingItems = useMemo(() => {
+    if (!user) return [];
+    return joinedOrganizations
+      .filter((org) => org.createdBy === user.id)
+      .flatMap((org) => {
+        const orgName = metaMap[org.id]?.titleOverride ?? org.title;
+        return getPendingRequestsForGroup(metaMap[org.id]).map((request) => ({
+          org,
+          orgName,
+          request,
+        }));
+      });
+  }, [joinedOrganizations, metaMap, user]);
+
+  const handleApproveApplicant = async (
+    groupId: string,
+    orgName: string,
+    applicantUserId: string,
+    applicantName: string,
+  ) => {
+    approvePendingJoinRequest(groupId, applicantUserId);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: CREW_META_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ['groups'] }),
+      queryClient.invalidateQueries({ queryKey: ['my-joined-groups'] }),
+    ]);
+    toast.success(`${applicantName}님의 '${orgName}' 가입을 승인했습니다.`);
+  };
+
+  const handleRejectApplicant = async (
+    groupId: string,
+    orgName: string,
+    applicantUserId: string,
+    applicantName: string,
+  ) => {
+    rejectPendingJoinRequest(groupId, applicantUserId);
+    await queryClient.invalidateQueries({ queryKey: CREW_META_QUERY_KEY });
+    toast.info(`${applicantName}님의 '${orgName}' 가입 요청을 거절했습니다.`);
+  };
 
   const filteredRooms = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -37,7 +101,7 @@ export function MessengerHomeView({
 
     return joinedGroups.filter((group) => {
       const spot = group.spotId ? spotById.get(group.spotId) : undefined;
-      const crewMeta = getCrewMeta(group.id);
+      const crewMeta = metaMap[group.id];
       const dateText =
         crewMeta?.dateLabel ?? (group.scheduledAt ?? group.createdAt).slice(0, 10);
       const searchable = [
@@ -52,12 +116,8 @@ export function MessengerHomeView({
         .toLowerCase();
       return searchable.includes(q);
     });
-  }, [joinedGroups, searchQuery, spotById]);
+  }, [joinedGroups, metaMap, searchQuery, spotById]);
 
-  const selectedMeta = selectedGroup ? getCrewMeta(selectedGroup.id) : null;
-  const isSelectedVerified =
-    selectedMeta?.crewType === 'org' &&
-    selectedMeta?.verificationStatus === 'approved';
   const canOpenSettings = Boolean(user);
 
   return (
@@ -77,35 +137,49 @@ export function MessengerHomeView({
         <Search className="h-4 w-4 shrink-0 text-[#232629]" />
       </div>
 
-      {/* Selected Group Indicator Capsule */}
-      <div className="shrink-0">
-        <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-bg)] px-3.5 py-1 text-xs font-bold text-[var(--rf-text)]">
-          <span>단체방 :</span>
-          {selectedGroup ? (
-            <>
-              {isSelectedVerified && (
-                <span
-                  title="관리자 인증 공식 단체"
-                  className="inline-flex shrink-0 items-center rounded-full bg-[var(--rf-accent)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--rf-text)]"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                    className="h-3 w-3"
-                  >
-                    <path d="M13.5 4.2a1 1 0 0 0-1.72 0L7.3 11.7 5.65 9.1a1 1 0 0 0-1.7.02L1.18 13.7A1.5 1.5 0 0 0 2.47 16h19.06a1.5 1.5 0 0 0 1.28-2.29l-9.3-9.51ZM12.64 6.6l3.48 5.4-2.12 1.2-1.95-1.95a1 1 0 0 0-1.42 0l-1.5 1.5 3.51-6.15Z" />
-                  </svg>
-                </span>
-              )}
-              <span className="truncate">
-                {selectedMeta?.titleOverride ?? selectedGroup.title}
-              </span>
-            </>
+      {/* Joined Organization Indicator Capsules (Never shows crews) + Leader Pending Approval Badge */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {joinedOrganizations.length === 0 ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-bg)] px-3.5 py-1 text-xs font-bold text-[var(--rf-text-muted)]">
+              소속된 단체가 없습니다
+            </span>
           ) : (
-            <span>선택된 단체 없음</span>
+            joinedOrganizations.map((org) => {
+              const orgName = metaMap[org.id]?.titleOverride ?? org.title;
+              const isVerified = isGroupOfficiallyVerified(org.id, metaMap);
+              return (
+                <button
+                  key={org.id}
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      `/community?category=${encodeURIComponent('단체')}&orgId=${encodeURIComponent(org.id)}`,
+                    )
+                  }
+                  title="클릭하여 해당 단체 전용 커뮤니티 게시판으로 이동"
+                  className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-bg)] px-3.5 py-1 text-xs font-bold text-[var(--rf-text)] transition-colors hover:bg-[var(--rf-accent-soft)]"
+                >
+                  <span>소속 단체 :</span>
+                  {isVerified && <VerifiedOrgMark size="xs" />}
+                  <span className="truncate">{orgName}</span>
+                </button>
+              );
+            })
           )}
-        </span>
+        </div>
+
+        {user && ledPendingItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setApprovalModalOpen(true)}
+            title="방장 단체 가입 승인 대기 목록 열기"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-[var(--rf-border)] bg-rose-600 px-3 py-1 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-rose-700"
+          >
+            <span>승인</span>
+            <span>{ledPendingItems.length}</span>
+          </button>
+        )}
       </div>
 
       {/* Scrollable Group Room Cards or Empty State */}
@@ -126,7 +200,9 @@ export function MessengerHomeView({
           filteredRooms.map((group) => {
             const spot = group.spotId ? spotById.get(group.spotId) : undefined;
             const meta = extractGroupMeta(group);
-            const crewMeta = getCrewMeta(group.id);
+            const crewMeta = metaMap[group.id];
+            const isOrg = isOrganizationGroup(group, metaMap);
+            const isVerifiedOrg = isGroupOfficiallyVerified(group.id, metaMap);
             const displayTitle = crewMeta?.titleOverride ?? group.title;
             const dateLabel =
               crewMeta?.dateLabel ??
@@ -170,8 +246,10 @@ export function MessengerHomeView({
                     color: 'var(--rf-text-on-dark)',
                   }}
                 >
-                  <div className="inline-block max-w-full truncate rounded-full bg-[var(--rf-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--rf-text)]">
-                    단체방 : {displayTitle}
+                  <div className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-[var(--rf-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--rf-text)]">
+                    <span>{isOrg ? '소속 단체 :' : '등반 크루 :'}</span>
+                    {isVerifiedOrg && <VerifiedOrgMark size="xs" />}
+                    <span className="truncate">{displayTitle}</span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -228,6 +306,109 @@ export function MessengerHomeView({
           등반 크루 모집하기
         </button>
       </div>
+
+      {/* Leader Approval Queue Modal */}
+      {approvalModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
+            <div className="rf-panel flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden">
+              <div className="rf-panel-header flex shrink-0 items-center justify-between px-5 py-3">
+                <span className="text-sm font-bold">
+                  단체 가입 승인 대기 ({ledPendingItems.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setApprovalModalOpen(false)}
+                  className="rounded-lg p-1 hover:bg-white/10"
+                  aria-label="닫기"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
+                {ledPendingItems.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[var(--rf-text-muted)]">
+                    현재 승인 대기 중인 가입 신청이 없습니다.
+                  </p>
+                ) : (
+                  ledPendingItems.map(({ org, orgName, request }) => (
+                    <div
+                      key={`${org.id}:${request.userId}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-[1.5px] border-[var(--rf-border)] bg-[var(--rf-surface)] p-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Link
+                          to={`/users/${request.userId}`}
+                          onClick={() => setApprovalModalOpen(false)}
+                          title={`${request.userName} 프로필 보기`}
+                          className="shrink-0 rounded-full transition-transform hover:scale-105"
+                        >
+                          {request.userAvatar ? (
+                            <img
+                              src={request.userAvatar}
+                              alt={request.userName}
+                              className="h-9 w-9 rounded-full border border-[var(--rf-border)] object-cover"
+                            />
+                          ) : (
+                            <div
+                              className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--rf-border)] text-[#1d201d]"
+                              style={{ backgroundColor: 'var(--rf-accent)' }}
+                            >
+                              <UserIcon className="h-4 w-4" />
+                            </div>
+                          )}
+                        </Link>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-extrabold text-[var(--rf-text)]">
+                            {request.userName}
+                          </p>
+                          <p className="truncate text-[11px] font-semibold text-[var(--rf-text-muted)]">
+                            {orgName} · {request.requestedAt.slice(0, 10)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleApproveApplicant(
+                              org.id,
+                              orgName,
+                              request.userId,
+                              request.userName,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--rf-border)] bg-[var(--rf-accent)] px-3 py-1 text-[11px] font-extrabold text-[#1d201d] hover:bg-[var(--rf-accent-hover)]"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>승인</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleRejectApplicant(
+                              org.id,
+                              orgName,
+                              request.userId,
+                              request.userName,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          <X className="h-3 w-3" />
+                          <span>거절</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

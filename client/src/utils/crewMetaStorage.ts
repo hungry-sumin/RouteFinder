@@ -4,6 +4,13 @@ export type CrewType = 'crew' | 'org';
 export type JoinPolicy = 'free' | 'approval';
 export type VerificationStatus = 'none' | 'pending' | 'approved' | 'rejected';
 
+export interface PendingJoinRequest {
+  userId: string;
+  userName: string;
+  userAvatar?: string | null;
+  requestedAt: string;
+}
+
 export interface CrewMetadata {
   groupId: string;
   crewType: CrewType;
@@ -19,6 +26,8 @@ export interface CrewMetadata {
   joinPolicy: JoinPolicy;
   description?: string;
   pendingUserIds?: string[];
+  pendingRequests?: PendingJoinRequest[];
+  approvedUserIds?: string[];
   verificationStatus?: VerificationStatus;
   verificationEvidence?: string;
   applicantId?: string;
@@ -166,4 +175,100 @@ export function isAffiliationOfficiallyVerified(
       (affNorm.length > 0 && affNorm === normalized)
     );
   });
+}
+
+export function getPendingRequestsForGroup(
+  meta?: CrewMetadata | null,
+): PendingJoinRequest[] {
+  if (!meta) return [];
+  const rich = meta.pendingRequests ?? [];
+  const seen = new Set(rich.map((r) => r.userId));
+  const legacy: PendingJoinRequest[] = (meta.pendingUserIds ?? [])
+    .filter((uid) => !seen.has(uid))
+    .map((uid) => ({
+      userId: uid,
+      userName: '가입 신청자',
+      userAvatar: null,
+      requestedAt: meta.requestedAt ?? new Date().toISOString(),
+    }));
+  return [...rich, ...legacy];
+}
+
+export function addPendingJoinRequest(
+  groupId: string,
+  applicant: { userId: string; userName: string; userAvatar?: string | null },
+): CrewMetadata | null {
+  const map = readAllCrewMetaMap();
+  const existing = map[groupId];
+  if (!existing) return null;
+
+  const currentRequests = getPendingRequestsForGroup(existing).filter(
+    (r) => r.userId !== applicant.userId,
+  );
+  const nextRequests: PendingJoinRequest[] = [
+    ...currentRequests,
+    {
+      userId: applicant.userId,
+      userName: applicant.userName,
+      userAvatar: applicant.userAvatar ?? null,
+      requestedAt: new Date().toISOString(),
+    },
+  ];
+
+  const updated: CrewMetadata = {
+    ...existing,
+    pendingRequests: nextRequests,
+    pendingUserIds: nextRequests.map((r) => r.userId),
+  };
+  map[groupId] = updated;
+  writeAllCrewMetaMap(map);
+  return updated;
+}
+
+export function approvePendingJoinRequest(
+  groupId: string,
+  applicantUserId: string,
+): CrewMetadata | null {
+  const map = readAllCrewMetaMap();
+  const existing = map[groupId];
+  if (!existing) return null;
+
+  const nextRequests = getPendingRequestsForGroup(existing).filter(
+    (r) => r.userId !== applicantUserId,
+  );
+  const nextApproved = Array.from(
+    new Set([...(existing.approvedUserIds ?? []), applicantUserId]),
+  );
+
+  const updated: CrewMetadata = {
+    ...existing,
+    pendingRequests: nextRequests,
+    pendingUserIds: nextRequests.map((r) => r.userId),
+    approvedUserIds: nextApproved,
+  };
+  map[groupId] = updated;
+  writeAllCrewMetaMap(map);
+  return updated;
+}
+
+export function rejectPendingJoinRequest(
+  groupId: string,
+  applicantUserId: string,
+): CrewMetadata | null {
+  const map = readAllCrewMetaMap();
+  const existing = map[groupId];
+  if (!existing) return null;
+
+  const nextRequests = getPendingRequestsForGroup(existing).filter(
+    (r) => r.userId !== applicantUserId,
+  );
+
+  const updated: CrewMetadata = {
+    ...existing,
+    pendingRequests: nextRequests,
+    pendingUserIds: nextRequests.map((r) => r.userId),
+  };
+  map[groupId] = updated;
+  writeAllCrewMetaMap(map);
+  return updated;
 }

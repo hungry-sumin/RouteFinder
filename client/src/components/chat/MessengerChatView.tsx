@@ -4,6 +4,10 @@ import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { useCrewMetaMap } from '../../hooks/useCrewMetaMap';
 import { useRealtimeChat } from '../../hooks/useRealtimeChat';
+import {
+  ensureBasicUserProfile,
+  getUserProfileExtras,
+} from '../../services/userProfileService';
 import { TERRAIN_LABELS, type AppUser, type ClimbingGroup, type ClimbingSpot } from '../../types';
 import { extractGroupMeta } from '../../utils/communityCategory';
 import { isGroupOfficiallyVerified } from '../../utils/crewMetaStorage';
@@ -28,6 +32,7 @@ export function MessengerChatView({
   onBack,
 }: MessengerChatViewProps) {
   const chat = useRealtimeChat(group?.id ?? null);
+  const metaMap = useCrewMetaMap();
   const [messageInput, setMessageInput] = useState('');
   const [sending, setSending] = useState(false);
   const [previewSpot, setPreviewSpot] = useState<ClimbingSpot | null>(null);
@@ -47,6 +52,14 @@ export function MessengerChatView({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chat.messages.length]);
+
+  useEffect(() => {
+    for (const msg of chat.messages) {
+      if (msg.senderId && msg.senderName) {
+        ensureBasicUserProfile(msg.senderId, msg.senderName);
+      }
+    }
+  }, [chat.messages]);
 
   const handleSelectAutocomplete = (spotName: string) => {
     setMessageInput((prev) =>
@@ -106,7 +119,6 @@ export function MessengerChatView({
     );
   }
 
-  const metaMap = useCrewMetaMap();
   const crewMeta = group ? (metaMap[group.id] ?? null) : null;
   const isVerifiedOrg = group
     ? isGroupOfficiallyVerified(group.id, metaMap)
@@ -230,17 +242,21 @@ export function MessengerChatView({
             const isMine = msg.senderId === user?.id;
             const prevMsg = index > 0 ? chat.messages[index - 1] : null;
             const isGroupedWithPrev = prevMsg?.senderId === msg.senderId;
+            const senderProfile = getUserProfileExtras(msg.senderId);
+            const senderAvatar = isMine
+              ? (user?.avatar ?? senderProfile?.avatar ?? null)
+              : (senderProfile?.avatar ?? null);
 
             if (isMine) {
               return (
                 <div
                   key={msg.id}
-                  className={`flex justify-end ${
+                  className={`flex items-start justify-end gap-2 ${
                     isGroupedWithPrev ? 'mt-0.5' : 'mt-2'
                   }`}
                 >
                   <div
-                    className="max-w-[82%] rounded-2xl px-3.5 py-2 text-xs font-medium text-[#1d201d]"
+                    className="max-w-[78%] rounded-2xl px-3.5 py-2 text-xs font-medium text-[#1d201d]"
                     style={{ backgroundColor: 'var(--rf-accent)' }}
                   >
                     <TagMessageText
@@ -249,6 +265,34 @@ export function MessengerChatView({
                       onSelectSpot={setPreviewSpot}
                     />
                   </div>
+                  {isGroupedWithPrev ? (
+                    <div className="h-7 w-7 shrink-0" />
+                  ) : (
+                    <Link
+                      to={`/users/${msg.senderId}`}
+                      title="내 프로필 보기"
+                      className="shrink-0 rounded-full transition-transform hover:scale-105"
+                    >
+                      {senderAvatar ? (
+                        <img
+                          src={senderAvatar}
+                          alt={msg.senderName}
+                          className="h-7 w-7 rounded-full border border-[var(--rf-border)] object-cover hover:ring-2 hover:ring-[var(--rf-accent)]"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--rf-border)] text-[10px] font-bold text-[#1d201d] hover:ring-2 hover:ring-[var(--rf-accent)]"
+                          style={{ backgroundColor: 'var(--rf-accent)' }}
+                        >
+                          {msg.senderName ? (
+                            msg.senderName.slice(0, 1).toUpperCase()
+                          ) : (
+                            <UserIcon className="h-3.5 w-3.5" />
+                          )}
+                        </div>
+                      )}
+                    </Link>
+                  )}
                 </div>
               );
             }
@@ -263,17 +307,30 @@ export function MessengerChatView({
                 {isGroupedWithPrev ? (
                   <div className="h-7 w-7 shrink-0" />
                 ) : (
-                  <div
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--rf-border)] text-[10px] font-bold text-[#1d201d]"
-                    style={{ backgroundColor: 'var(--rf-accent)' }}
-                    title={msg.senderName}
+                  <Link
+                    to={`/users/${msg.senderId}`}
+                    title={`${msg.senderName} 프로필 보기`}
+                    className="shrink-0 rounded-full transition-transform hover:scale-105"
                   >
-                    {msg.senderName ? (
-                      msg.senderName.slice(0, 1).toUpperCase()
+                    {senderAvatar ? (
+                      <img
+                        src={senderAvatar}
+                        alt={msg.senderName}
+                        className="h-7 w-7 rounded-full border border-[var(--rf-border)] object-cover hover:ring-2 hover:ring-[var(--rf-accent)]"
+                      />
                     ) : (
-                      <UserIcon className="h-3.5 w-3.5" />
+                      <div
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--rf-border)] text-[10px] font-bold text-[#1d201d] hover:ring-2 hover:ring-[var(--rf-accent)]"
+                        style={{ backgroundColor: 'var(--rf-accent)' }}
+                      >
+                        {msg.senderName ? (
+                          msg.senderName.slice(0, 1).toUpperCase()
+                        ) : (
+                          <UserIcon className="h-3.5 w-3.5" />
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </Link>
                 )}
 
                 <div className="flex max-w-[80%] flex-col items-start">
